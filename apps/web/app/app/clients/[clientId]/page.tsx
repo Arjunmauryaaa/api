@@ -37,7 +37,7 @@ export default function ClientDetailPage() {
   const projects = useApi<Project[]>(tab === "projects" ? "/projects" : null, { client_id: clientId, status: "all", page_size: 200 });
   const incidents = useApi<Incident[]>(tab === "incidents" ? "/incidents" : null, { client_id: clientId, page_size: 50 });
 
-  async function setStatus(status: "active" | "archived") {
+  async function setStatus(status: "active" | "archived"): Promise<unknown> {
     setStatusError(null);
     try {
       const r = await api<Client>(`/clients/${clientId}`, { method: "PATCH", body: { status } });
@@ -47,6 +47,7 @@ export default function ClientDetailPage() {
     } catch (e) {
       setStatusError(e);
       if (!(e instanceof ApiError && e.status === 402)) toast({ kind: "error", title: "Couldn't update the client", description: (e as Error).message });
+      return e;
     }
   }
 
@@ -267,7 +268,10 @@ export default function ClientDetailPage() {
       <ConfirmDialog
         open={archiving}
         onClose={() => setArchiving(false)}
-        onConfirm={() => setStatus("archived")}
+        onConfirm={async () => {
+          const err = await setStatus("archived");
+          if (err) throw err;
+        }}
         title={`Archive ${c.name}?`}
         description="All of this client's monitors will be paused and stop running checks. History is kept, and you can restore the client later."
         confirmLabel="Archive client"

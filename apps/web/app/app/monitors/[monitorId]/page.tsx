@@ -85,7 +85,7 @@ export default function MonitorDetailPage() {
       router.push("/app/monitors");
     } catch (e) {
       setActionError(e);
-      toast({ kind: "error", title: "Couldn't archive the monitor", description: (e as Error).message });
+      throw e; // keeps the confirm dialog open with the error
     }
   }
 

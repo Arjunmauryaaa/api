@@ -106,7 +106,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search clients, projects, monitors, incidents, reports…"
-                className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-[#a0a6b3]"
+                className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-[#a0a6b3] focus-visible:outline-none"
                 aria-label="Search query"
                 role="combobox"
                 aria-expanded={hits.length > 0}

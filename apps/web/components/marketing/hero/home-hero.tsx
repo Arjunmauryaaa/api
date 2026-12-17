@@ -19,7 +19,7 @@ export function HomeHero() {
       <div aria-hidden className="hero-aurora pointer-events-none absolute -inset-[10%] -z-10" />
       <div aria-hidden className="hero-grid pointer-events-none absolute inset-0 -z-10" />
 
-      <Container className="relative grid items-center gap-12 pt-16 pb-14 sm:pt-24 lg:grid-cols-[1fr_minmax(0,560px)] lg:gap-14 lg:pt-24 lg:pb-20">
+      <Container className="relative grid items-center gap-12 pt-[132px] pb-14 sm:pt-[164px] lg:grid-cols-[1fr_minmax(0,560px)] lg:gap-14 lg:pt-[156px] lg:pb-20">
         <div className="max-w-[600px]">
           <p className="hero-chip hero-rise inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-white/85">
             <span className="flow-live relative inline-block size-2 rounded-full bg-[#33d9a6] text-[#33d9a6]" />

@@ -158,7 +158,7 @@ export function ApiExchange({
             <p className="mb-1.5 font-sans text-[11px] font-medium text-[#8f98ab]">Response body</p>
             <pre className="overflow-hidden font-mono text-[11.5px] leading-[1.6] text-[#e3e7ef]">
               {json.map((l, i) => (
-                <span key={i} data-x="line" className="block truncate">
+                <span key={i} data-x="line" className="block overflow-hidden text-ellipsis whitespace-pre">
                   {l}
                 </span>
               ))}

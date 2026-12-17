@@ -10,8 +10,6 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.22",
-    "@react-three/drei": "^10.7.9",
-    "@react-three/fiber": "^9.8.2",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "clsx": "^2.1.1",
@@ -24,7 +22,6 @@
     "react-dom": "19.3.1",
     "react-hook-form": "^7.93.0",
     "recharts": "^3.11.3",
-    "three": "^0.187.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -33,7 +30,6 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@types/three": "^0.187.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",

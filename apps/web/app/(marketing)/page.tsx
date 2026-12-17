@@ -4,13 +4,11 @@ import {
   ArrowRight,
   FileJson,
   FileText,
-  GitCompare,
   Layers,
-  ShieldCheck,
-  Timer,
 } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { Container, SectionHeading } from "@/components/marketing/container";
+import { CtaBand } from "@/components/marketing/cta-band";
 import { HomeHero } from "@/components/marketing/hero/home-hero";
 import { FEATURE_BLOCKS } from "@/components/marketing/feature-previews";
 import { Reveal } from "@/components/marketing/reveal";
@@ -262,32 +260,7 @@ export default async function HomePage() {
       </section>
 
       {/* Final CTA */}
-      <section aria-labelledby="cta">
-        <Container className="py-16 sm:py-20">
-          <div className="flex flex-col items-start justify-between gap-6 rounded-[12px] bg-side px-6 py-10 sm:px-10 md:flex-row md:items-center">
-            <div>
-              <h2 id="cta" className="text-[22px] font-semibold tracking-tight text-side-ink sm:text-2xl">
-                Put every client API on one screen.
-              </h2>
-              <p className="mt-2 max-w-xl text-[15px] text-side-muted">
-                Create a free workspace, add your first monitor and see results within minutes.
-              </p>
-              <p className="mt-3 inline-flex items-center gap-1.5 text-[13px] text-side-muted">
-                <ShieldCheck className="size-4 text-teal" aria-hidden /> Credentials encrypted at rest
-                <Timer className="ml-3 size-4 text-teal" aria-hidden /> No card for the free plan
-              </p>
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <ButtonLink href="/signup" size="lg">
-                Start for free
-              </ButtonLink>
-              <ButtonLink href="/features" size="lg" variant="secondary" className="border-transparent">
-                <GitCompare className="size-4" aria-hidden /> See features
-              </ButtonLink>
-            </div>
-          </div>
-        </Container>
-      </section>
+      <CtaBand id="cta" secondary={{ href: "/features", label: "See features" }} />
     </>
   );
 }

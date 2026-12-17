@@ -325,7 +325,7 @@ export function BillingPage() {
             setSub(r.data);
             toast({ kind: "success", title: "Subscription canceled", description: r.message });
           } catch (e) {
-            toast({ kind: "error", title: "Couldn't cancel", description: e instanceof Error ? e.message : undefined });
+            throw e; // ConfirmDialog shows the message and stays open
           }
         }}
       />

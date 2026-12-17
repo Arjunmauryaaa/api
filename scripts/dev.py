@@ -57,7 +57,7 @@ def main() -> None:
     procs: dict[str, subprocess.Popen] = {}
     popen = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env, encoding="utf-8", errors="replace")
     procs["api"] = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"], cwd=API, **popen
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--reload", "--reload-dir", "app"], cwd=API, **popen
     )
     procs["worker"] = subprocess.Popen([sys.executable, "-m", "app.workers.runner"], cwd=API, **popen)
     procs["sample"] = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "sample_api.py")], cwd=ROOT, **popen)

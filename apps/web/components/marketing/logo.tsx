@@ -19,11 +19,11 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
-export function Logo({ className }: { className?: string }) {
+export function Logo({ className, invert }: { className?: string; invert?: boolean }) {
   return (
     <Link href="/" className={cn("inline-flex items-center gap-2 rounded-md", className)} aria-label={`${SITE.name} home`}>
       <LogoMark />
-      <span className="text-[15px] font-semibold tracking-tight text-ink">{SITE.name}</span>
+      <span className={cn("text-[15px] font-semibold tracking-tight transition-colors duration-500", invert ? "text-white" : "text-ink")}>{SITE.name}</span>
     </Link>
   );
 }

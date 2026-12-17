@@ -223,7 +223,7 @@ export function ReportDetail() {
             toast({ kind: "success", title: "Report deleted" });
             router.push("/app/reports");
           } catch (e) {
-            toast({ kind: "error", title: "Couldn't delete", description: e instanceof Error ? e.message : undefined });
+            throw e; // ConfirmDialog shows the message and stays open
           }
         }}
       />
@@ -240,7 +240,7 @@ export function ReportDetail() {
             toast({ kind: "success", title: "Share link revoked" });
             res.reload();
           } catch (e) {
-            toast({ kind: "error", title: "Couldn't revoke", description: e instanceof Error ? e.message : undefined });
+            throw e; // ConfirmDialog shows the message and stays open
           }
         }}
       />

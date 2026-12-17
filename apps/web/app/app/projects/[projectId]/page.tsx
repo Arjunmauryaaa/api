@@ -35,7 +35,7 @@ export default function ProjectDetailPage() {
   const monitors = useApi<MonitorSummary[]>("/monitors", { project_id: projectId, page_size: 200 }, { refreshMs: 30000 });
   const incidents = useApi<Incident[]>(tab === "incidents" ? "/incidents" : null, { project_id: projectId, page_size: 50 });
 
-  async function setStatus(status: "active" | "archived") {
+  async function setStatus(status: "active" | "archived"): Promise<unknown> {
     setStatusError(null);
     try {
       const r = await api<Project>(`/projects/${projectId}`, { method: "PATCH", body: { status } });
@@ -45,6 +45,7 @@ export default function ProjectDetailPage() {
     } catch (e) {
       setStatusError(e);
       if (!(e instanceof ApiError && e.status === 402)) toast({ kind: "error", title: "Couldn't update the project", description: (e as Error).message });
+      return e;
     }
   }
 
@@ -204,7 +205,10 @@ export default function ProjectDetailPage() {
       <ConfirmDialog
         open={archiving}
         onClose={() => setArchiving(false)}
-        onConfirm={() => setStatus("archived")}
+        onConfirm={async () => {
+          const err = await setStatus("archived");
+          if (err) throw err;
+        }}
         title={`Archive ${p.name}?`}
         description="The project will be hidden from active lists and all of its monitors will be paused, so they stop running checks. You can restore it later and resume the monitors."
         confirmLabel="Archive project"

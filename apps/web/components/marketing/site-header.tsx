@@ -2,31 +2,84 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronDown, Menu, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { TOOLS } from "@/lib/tools/registry";
 import { Logo } from "./logo";
 import { SOLUTIONS } from "./nav-data";
-
+import "./site-header.css";
 
 const NAV = [
   { href: "/features", label: "Features" },
-  { href: "/tools", label: "Free tools" },
+  { href: "/tools", label: "Free tools", badge: String(TOOLS.length) },
   { href: "/resources", label: "Resources" },
   { href: "/pricing", label: "Pricing" },
 ];
+
+const EASE = [0.16, 1, 0.3, 1] as const;
 
 function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function SolutionsDropdown({ pathname }: { pathname: string }) {
+/** Pages whose hero is dark: the header starts transparent with light text. */
+function hasDarkHero(pathname: string) {
+  return pathname === "/";
+}
+
+type Tone = "dark" | "light";
+
+function linkTone(tone: Tone, active: boolean) {
+  if (tone === "dark") return active ? "text-white" : "text-white/65 hover:text-white";
+  return active ? "text-ink" : "text-muted hover:text-ink";
+}
+
+/** Hover pill that glides between nav items (shared layout animation). */
+function HoverPill({ tone }: { tone: Tone }) {
+  return (
+    <motion.span
+      layoutId="nav-hover-pill"
+      aria-hidden
+      className={cn("absolute inset-0 -z-10 rounded-full", tone === "dark" ? "bg-white/[0.09]" : "bg-[#eef0f6]")}
+      transition={{ type: "spring", stiffness: 420, damping: 34 }}
+    />
+  );
+}
+
+function ActiveDot({ tone }: { tone: Tone }) {
+  return (
+    <motion.span
+      layoutId="nav-active-dot"
+      aria-hidden
+      className={cn(
+        "absolute -bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full",
+        tone === "dark" ? "bg-[#7f9bff] shadow-[0_0_8px_2px_rgba(127,155,255,0.7)]" : "bg-accent",
+      )}
+      transition={{ type: "spring", stiffness: 380, damping: 30 }}
+    />
+  );
+}
+
+function SolutionsDropdown({
+  pathname,
+  tone,
+  hovered,
+  onHover,
+}: {
+  pathname: string;
+  tone: Tone;
+  hovered: boolean;
+  onHover: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const reduce = useReducedMotion();
   const wrap = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
   const menuId = useId();
+  const active = isActive(pathname, "/solutions");
 
   useEffect(() => {
     if (!open) return;
@@ -47,10 +100,20 @@ function SolutionsDropdown({ pathname }: { pathname: string }) {
     };
   }, [open]);
 
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+
   return (
     <div
       ref={wrap}
       className="relative"
+      onMouseEnter={() => {
+        window.clearTimeout(closeTimer.current);
+        onHover();
+        setOpen(true);
+      }}
+      onMouseLeave={() => {
+        closeTimer.current = window.setTimeout(() => setOpen(false), 140);
+      }}
       onBlur={(e) => {
         if (!wrap.current?.contains(e.relatedTarget as Node)) setOpen(false);
       }}
@@ -69,59 +132,79 @@ function SolutionsDropdown({ pathname }: { pathname: string }) {
           }
         }}
         className={cn(
-          "inline-flex h-9 items-center gap-1 rounded-[8px] px-3 text-[14px] font-medium transition-colors",
-          isActive(pathname, "/solutions") ? "text-ink" : "text-muted hover:text-ink",
+          "relative isolate inline-flex h-9 items-center gap-1 rounded-full px-3.5 text-[14px] font-medium transition-colors duration-300",
+          linkTone(tone, active || open),
         )}
       >
+        {hovered && <HoverPill tone={tone} />}
         Solutions
-        <ChevronDown className={cn("size-3.5 transition-transform duration-150", open && "rotate-180")} aria-hidden />
+        <ChevronDown className={cn("size-3.5 opacity-70 transition-transform duration-300", open && "rotate-180")} aria-hidden />
+        {active && <ActiveDot tone={tone} />}
       </button>
       <AnimatePresence>
         {open && (
           <motion.div
             id={menuId}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
-            className="absolute left-1/2 top-full z-50 mt-2 w-[340px] -translate-x-1/2 rounded-[12px] border border-line bg-surface p-1.5 shadow-[var(--shadow-pop)]"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
+            transition={{ duration: 0.22, ease: EASE }}
+            style={{ transformOrigin: "top center" }}
+            className="absolute left-1/2 top-full z-50 w-[560px] -translate-x-1/2 pt-3"
           >
-            <ul>
-              {SOLUTIONS.map(({ href, label, desc, Icon }) => (
-                <li key={href}>
-                  <Link
-                    href={href}
-                    onClick={() => setOpen(false)}
-                    onKeyDown={(e) => {
-                      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-                      e.preventDefault();
-                      const links = Array.from(wrap.current?.querySelectorAll<HTMLAnchorElement>("a") ?? []);
-                      const i = links.indexOf(e.currentTarget);
-                      links[(i + (e.key === "ArrowDown" ? 1 : links.length - 1)) % links.length]?.focus();
-                    }}
-                    aria-current={pathname === href ? "page" : undefined}
-                    className="flex gap-3 rounded-[8px] p-2.5 hover:bg-bg"
+            <div className="hdr-menu grid grid-cols-[1fr_190px] gap-1.5 rounded-[18px] p-2">
+              <ul className="p-1">
+                {SOLUTIONS.map(({ href, label, desc, Icon }, i) => (
+                  <motion.li
+                    key={href}
+                    initial={reduce ? false : { opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.04 + i * 0.04, duration: 0.25, ease: EASE }}
                   >
-                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-[8px] border border-line bg-bg text-accent">
-                      <Icon className="size-4" aria-hidden />
-                    </span>
-                    <span>
-                      <span className="block text-[14px] font-medium text-ink">{label}</span>
-                      <span className="block text-[12.5px] leading-snug text-muted">{desc}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-              <li className="mt-1 border-t border-line pt-1">
-                <Link
-                  href="/solutions"
-                  onClick={() => setOpen(false)}
-                  className="block rounded-[8px] px-2.5 py-2 text-[13px] font-medium text-muted hover:bg-bg hover:text-ink"
-                >
-                  Compare all solutions
-                </Link>
-              </li>
-            </ul>
+                    <Link
+                      href={href}
+                      onClick={() => setOpen(false)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                        e.preventDefault();
+                        const links = Array.from(wrap.current?.querySelectorAll<HTMLAnchorElement>("a") ?? []);
+                        const idx = links.indexOf(e.currentTarget);
+                        links[(idx + (e.key === "ArrowDown" ? 1 : links.length - 1)) % links.length]?.focus();
+                      }}
+                      aria-current={pathname === href ? "page" : undefined}
+                      className="group flex gap-3 rounded-[12px] p-2.5 transition-colors duration-200 hover:bg-[#f3f5fb]"
+                    >
+                      <span className="hdr-icon mt-0.5 grid size-9 shrink-0 place-items-center rounded-[10px] text-white">
+                        <Icon className="size-[17px]" aria-hidden />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-1 text-[14px] font-semibold text-ink">
+                          {label}
+                          <ArrowRight
+                            className="size-3.5 -translate-x-1 text-accent opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100"
+                            aria-hidden
+                          />
+                        </span>
+                        <span className="mt-0.5 block text-[12.5px] leading-snug text-muted">{desc}</span>
+                      </span>
+                    </Link>
+                  </motion.li>
+                ))}
+              </ul>
+              <Link
+                href="/solutions"
+                onClick={() => setOpen(false)}
+                className="hdr-menu-feature group relative flex flex-col justify-end overflow-hidden rounded-[14px] p-4 text-white"
+              >
+                <span aria-hidden className="hdr-menu-feature-grid absolute inset-0" />
+                <span className="relative text-[11px] font-medium uppercase tracking-[0.12em] text-white/60">Compare</span>
+                <span className="relative mt-1 text-[15px] font-semibold leading-snug">Which setup fits your team?</span>
+                <span className="relative mt-3 inline-flex items-center gap-1 text-[12.5px] font-medium text-[#a9bbff]">
+                  All solutions
+                  <ArrowUpRight className="size-3.5 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
+                </span>
+              </Link>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -165,20 +248,26 @@ function MobileDrawer({ open, onClose, pathname }: { open: boolean; onClose: () 
 
   const linkCls = (href: string) =>
     cn(
-      "block rounded-[8px] px-3 py-2.5 text-[15px] font-medium",
-      isActive(pathname, href) ? "bg-bg text-ink" : "text-ink hover:bg-bg",
+      "flex items-center justify-between rounded-[10px] px-3 py-3 text-[15.5px] font-medium transition-colors",
+      isActive(pathname, href) ? "bg-[#eef1fb] text-accent" : "text-ink hover:bg-bg",
     );
+
+  const items = [
+    { href: "/features", label: "Features" },
+    ...SOLUTIONS.map((s) => ({ href: s.href, label: s.label, sub: true })),
+    ...NAV.slice(1),
+  ] as { href: string; label: string; sub?: boolean; badge?: string }[];
 
   return (
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-[80] lg:hidden">
           <motion.div
-            className="absolute inset-0 bg-[#171a22]/40"
+            className="absolute inset-0 bg-[#070b18]/50 backdrop-blur-[3px]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
+            transition={{ duration: 0.25 }}
             onClick={onClose}
           />
           <motion.div
@@ -189,15 +278,15 @@ function MobileDrawer({ open, onClose, pathname }: { open: boolean; onClose: () 
             initial={reduce ? { opacity: 0 } : { x: "100%" }}
             animate={reduce ? { opacity: 1 } : { x: 0 }}
             exit={reduce ? { opacity: 0 } : { x: "100%" }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-            className="absolute right-0 top-0 flex h-full w-[min(360px,88vw)] flex-col border-l border-line bg-surface"
+            transition={{ duration: 0.38, ease: EASE }}
+            className="absolute right-0 top-0 flex h-full w-[min(380px,90vw)] flex-col bg-surface shadow-[-20px_0_60px_-20px_rgba(7,11,24,0.45)]"
           >
             <div className="flex h-16 items-center justify-between border-b border-line px-4">
               <Logo />
               <button
                 type="button"
                 onClick={onClose}
-                className="grid size-9 place-items-center rounded-[8px] text-muted hover:bg-bg hover:text-ink"
+                className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-bg hover:text-ink"
                 aria-label="Close navigation"
               >
                 <X className="size-5" aria-hidden />
@@ -205,29 +294,19 @@ function MobileDrawer({ open, onClose, pathname }: { open: boolean; onClose: () 
             </div>
             <nav aria-label="Mobile" className="flex-1 overflow-y-auto px-3 py-4">
               <ul className="flex flex-col gap-0.5">
-                <li>
-                  <Link href="/features" onClick={onClose} className={linkCls("/features")}>
-                    Features
-                  </Link>
-                </li>
-                <li>
-                  <p className="px-3 pt-3 pb-1 text-[12px] font-medium uppercase tracking-wide text-muted">Solutions</p>
-                  <ul>
-                    {SOLUTIONS.map((s) => (
-                      <li key={s.href}>
-                        <Link href={s.href} onClick={onClose} className={cn(linkCls(s.href), "pl-5 text-[14.5px]")}>
-                          {s.label}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-                {NAV.slice(1).map((n) => (
-                  <li key={n.href}>
-                    <Link href={n.href} onClick={onClose} className={linkCls(n.href)}>
+                {items.map((n, i) => (
+                  <motion.li
+                    key={n.href}
+                    initial={reduce ? false : { opacity: 0, x: 18 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.08 + i * 0.035, duration: 0.35, ease: EASE }}
+                  >
+                    {i === 1 && <p className="px-3 pt-3 pb-1 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-muted">Solutions</p>}
+                    <Link href={n.href} onClick={onClose} className={cn(linkCls(n.href), n.sub && "pl-5 text-[14.5px]")}>
                       {n.label}
+                      {n.badge && <span className="rounded-full bg-[#eef1fb] px-2 py-0.5 text-[11px] font-semibold text-accent">{n.badge}</span>}
                     </Link>
-                  </li>
+                  </motion.li>
                 ))}
               </ul>
             </nav>
@@ -250,76 +329,128 @@ export function SiteHeader() {
   const pathname = usePathname() ?? "/";
   const [scrolled, setScrolled] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
   const closeDrawer = useCallback(() => setDrawer(false), []);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 4);
+    const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  const darkHero = hasDarkHero(pathname);
+  // Over a dark hero the header stays dark (transparent, then dark glass); elsewhere light.
+  const tone: Tone = darkHero ? "dark" : "light";
+
   return (
-    <header
-      className={cn(
-        "sticky top-0 z-40 border-b transition-colors duration-200",
-        scrolled ? "border-line bg-surface/95 supports-[backdrop-filter]:bg-surface/90" : "border-transparent bg-bg",
-      )}
-    >
+    <header className={cn("sticky top-0 z-40", darkHero && "-mb-[76px]")}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-[8px] focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:shadow-[var(--shadow-pop)]"
       >
         Skip to content
       </a>
-      <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center gap-6 px-4 sm:px-6 lg:px-8">
-        <Logo />
-        <nav aria-label="Main" className="hidden flex-1 items-center gap-0.5 lg:flex">
-          <Link
-            href="/features"
-            aria-current={pathname === "/features" ? "page" : undefined}
-            className={cn(
-              "inline-flex h-9 items-center rounded-[8px] px-3 text-[14px] font-medium transition-colors",
-              isActive(pathname, "/features") ? "text-ink" : "text-muted hover:text-ink",
-            )}
+      <div className={cn("hdr-shell mx-auto w-full px-3 pt-3 sm:px-4", scrolled ? "max-w-[1140px]" : "max-w-[1248px]")}>
+        <div
+          className={cn(
+            "hdr-bar flex h-16 items-center gap-3 rounded-[18px] border pl-4 pr-2.5 sm:pl-5",
+            scrolled ? (tone === "dark" ? "hdr-glass-dark" : "hdr-glass-light") : "border-transparent",
+          )}
+        >
+          <Logo invert={tone === "dark"} />
+
+          <nav
+            aria-label="Main"
+            className="ml-4 hidden flex-1 items-center gap-0.5 lg:flex"
+            onMouseLeave={() => setHovered(null)}
           >
-            Features
-          </Link>
-          <SolutionsDropdown pathname={pathname} />
-          {NAV.slice(1).map((n) => (
             <Link
-              key={n.href}
-              href={n.href}
-              aria-current={pathname === n.href ? "page" : undefined}
+              href="/features"
+              aria-current={pathname === "/features" ? "page" : undefined}
+              onMouseEnter={() => setHovered("/features")}
+              onFocus={() => setHovered("/features")}
               className={cn(
-                "inline-flex h-9 items-center rounded-[8px] px-3 text-[14px] font-medium transition-colors",
-                isActive(pathname, n.href) ? "text-ink" : "text-muted hover:text-ink",
+                "relative isolate inline-flex h-9 items-center rounded-full px-3.5 text-[14px] font-medium transition-colors duration-300",
+                linkTone(tone, isActive(pathname, "/features")),
               )}
             >
-              {n.label}
+              {hovered === "/features" && <HoverPill tone={tone} />}
+              Features
+              {isActive(pathname, "/features") && <ActiveDot tone={tone} />}
             </Link>
-          ))}
-        </nav>
-        <div className="ml-auto hidden items-center gap-2 lg:flex">
-          <ButtonLink href="/login" variant="ghost">
-            Sign in
-          </ButtonLink>
-          <ButtonLink href="/signup">Start for free</ButtonLink>
-        </div>
-        <div className="ml-auto flex items-center gap-2 lg:hidden">
-          <ButtonLink href="/signup" size="sm" className="hidden sm:inline-flex">
-            Start for free
-          </ButtonLink>
-          <button
-            type="button"
-            onClick={() => setDrawer(true)}
-            aria-expanded={drawer}
-            aria-haspopup="dialog"
-            className="grid size-9 place-items-center rounded-[8px] text-ink hover:bg-[#eef0f4]"
-            aria-label="Open navigation"
-          >
-            <Menu className="size-5" aria-hidden />
-          </button>
+            <SolutionsDropdown
+              pathname={pathname}
+              tone={tone}
+              hovered={hovered === "/solutions"}
+              onHover={() => setHovered("/solutions")}
+            />
+            {NAV.slice(1).map((n) => {
+              const active = isActive(pathname, n.href);
+              return (
+                <Link
+                  key={n.href}
+                  href={n.href}
+                  aria-current={pathname === n.href ? "page" : undefined}
+                  onMouseEnter={() => setHovered(n.href)}
+                  onFocus={() => setHovered(n.href)}
+                  className={cn(
+                    "relative isolate inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium transition-colors duration-300",
+                    linkTone(tone, active),
+                  )}
+                >
+                  {hovered === n.href && <HoverPill tone={tone} />}
+                  {n.label}
+                  {n.badge && (
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-px text-[10.5px] font-semibold tabular-nums",
+                        tone === "dark" ? "bg-[#33d9a6]/15 text-[#7ef0cb]" : "bg-[#e6f6f1] text-[#11856e]",
+                      )}
+                    >
+                      {n.badge}
+                    </span>
+                  )}
+                  {active && <ActiveDot tone={tone} />}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="ml-auto hidden items-center gap-1.5 lg:flex">
+            <Link
+              href="/login"
+              className={cn(
+                "inline-flex h-10 items-center rounded-full px-4 text-[14px] font-medium transition-colors duration-300",
+                tone === "dark" ? "text-white/75 hover:bg-white/[0.08] hover:text-white" : "text-muted hover:bg-[#eef0f6] hover:text-ink",
+              )}
+            >
+              Sign in
+            </Link>
+            <Link href="/signup" className="hdr-cta group inline-flex h-10 items-center gap-1.5 rounded-[12px] pl-4 pr-3.5 text-[14px] font-semibold text-white">
+              Start for free
+              <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
+            </Link>
+          </div>
+
+          <div className="ml-auto flex items-center gap-2 lg:hidden">
+            <Link href="/signup" className="hdr-cta hidden h-9 items-center rounded-[10px] px-3.5 text-[13.5px] font-semibold text-white sm:inline-flex">
+              Start for free
+            </Link>
+            <button
+              type="button"
+              onClick={() => setDrawer(true)}
+              aria-expanded={drawer}
+              aria-haspopup="dialog"
+              className={cn(
+                "grid size-10 place-items-center rounded-full transition-colors",
+                tone === "dark" ? "text-white hover:bg-white/10" : "text-ink hover:bg-[#eef0f4]",
+              )}
+              aria-label="Open navigation"
+            >
+              <Menu className="size-5" aria-hidden />
+            </button>
+          </div>
         </div>
       </div>
       <MobileDrawer open={drawer} onClose={closeDrawer} pathname={pathname} />

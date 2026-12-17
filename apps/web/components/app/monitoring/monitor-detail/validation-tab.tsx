@@ -329,6 +329,7 @@ function BaselineCard({ monitor, sub, onChanged }: { monitor: MonitorDetail; sub
       onChanged();
     } catch (err) {
       setError(err);
+      throw err; // keeps the confirm dialog open with the error
     }
   }
 

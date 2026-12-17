@@ -260,18 +260,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="relative flex min-h-screen bg-bg">
-      <div aria-hidden className="app-backdrop pointer-events-none fixed inset-0 z-0" />
+    <div className="relative flex min-h-screen">
+      <div aria-hidden className="app-backdrop pointer-events-none fixed inset-0 -z-10" />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded focus:bg-surface focus:px-3 focus:py-2">
         Skip to content
       </a>
       {/* Desktop sidebar */}
-      <aside className="side-surface sticky top-0 z-10 hidden h-screen w-[248px] shrink-0 flex-col border-r border-white/[0.04] lg:flex">
-        <div className="flex h-16 items-center px-5">
-          <Link href="/app/overview" aria-label="Overview"><Logo dark /></Link>
+      <aside className="side-surface relative hidden w-[248px] shrink-0 border-r border-white/[0.04] lg:block">
+        <div className="sticky top-0 flex h-screen flex-col">
+          <div className="flex h-16 items-center px-5">
+            <Link href="/app/overview" aria-label="Overview"><Logo dark /></Link>
+          </div>
+          <SideNav />
+          <SideFooter />
         </div>
-        <SideNav />
-        <SideFooter />
       </aside>
 
       {/* Mobile drawer */}
@@ -300,7 +302,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      <div className="relative z-[1] flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         <header className="glass-bar sticky top-0 z-40 flex h-16 items-center gap-3 px-4 sm:px-6">
           <button onClick={() => setDrawer(true)} className="rounded-md p-1.5 text-muted hover:bg-surface hover:text-ink lg:hidden" aria-label="Open navigation">
             <Menu className="size-5" />

@@ -38,7 +38,7 @@ function Packet({ color, vertical }: { color: string; vertical?: boolean }) {
 export function FlowDiagram({ className }: { className?: string }) {
   const step = DUR / (NODES.length - 1);
   return (
-    <div className={cn("relative", className)}>
+    <div className={cn("relative overflow-x-clip py-2 lg:px-2", className)}>
       {/* Horizontal connector (lg+) */}
       <div aria-hidden className={cn(s.track, "left-[8.33%] right-[8.33%] top-[38px] hidden h-px lg:block")}>
         <div className={cn(s.dashX, "absolute inset-0")} />

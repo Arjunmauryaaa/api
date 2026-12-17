@@ -104,14 +104,13 @@ const TONE_GLOW: Record<string, string> = {
   ok: "from-ok/14",
   bad: "from-bad/16",
   warn: "from-warn/18",
-  none: "from-accent/8",
 };
 
 /** Metric tile: label, animated value, sub-line. Lifts on hover. */
 export function Stat({ label, value, sub, tone, icon: Icon }: { label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "ok" | "bad" | "warn"; icon?: typeof Inbox }) {
   return (
       <div className="surface-elevated surface-lift group relative h-full min-w-0 overflow-hidden rounded-[12px] border border-line/90 px-4 py-3.5">
-        <span aria-hidden className={cn("pointer-events-none absolute -right-8 -top-10 size-28 rounded-full bg-radial to-transparent to-70% opacity-80", TONE_GLOW[tone ?? "none"])} />
+        {tone && <span aria-hidden className={cn("pointer-events-none absolute -right-8 -top-10 size-28 rounded-full bg-radial to-transparent to-70% opacity-80", TONE_GLOW[tone])} />}
         <p className="relative flex items-center gap-1.5 text-[12px] font-medium text-muted">
           {tone && (
             <span
@@ -139,14 +138,21 @@ export function Stat({ label, value, sub, tone, icon: Icon }: { label: string; v
 
 export function StatRow({ children, className }: { children: React.ReactNode; className?: string }) {
   const reduce = useReducedMotion();
+  const items = (Array.isArray(children) ? children.flat() : [children]).filter(Boolean);
+  const n = items.length;
   return (
     <motion.div
       initial="hidden"
       animate="show"
       variants={{ hidden: {}, show: { transition: { staggerChildren: reduce ? 0 : 0.04 } } }}
-      className={cn("grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]", className)}
+      // Columns follow the tile count so rows never end with a lone tile: 2 / 4 (or 3) / all.
+      style={{ "--n": n, "--m": n % 4 === 0 || n > 6 ? 4 : n % 3 === 0 ? 3 : Math.min(n, 4) } as React.CSSProperties}
+      className={cn(
+        "grid grid-cols-2 gap-3 sm:grid-cols-[repeat(var(--m),minmax(0,1fr))] xl:grid-cols-[repeat(var(--n),minmax(0,1fr))]",
+        className,
+      )}
     >
-      {(Array.isArray(children) ? children.flat() : [children]).filter(Boolean).map((c, i) => (
+      {items.map((c, i) => (
         <motion.div
           key={i}
           className="min-w-0"

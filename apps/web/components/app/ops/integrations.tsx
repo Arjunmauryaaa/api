@@ -195,7 +195,7 @@ export function IntegrationsPage() {
             toast({ kind: "success", title: "Channel deleted" });
             channels.reload();
           } catch (e) {
-            toast({ kind: "error", title: "Couldn't delete", description: e instanceof Error ? e.message : undefined });
+            throw e; // ConfirmDialog shows the message and stays open
           }
         }}
       />

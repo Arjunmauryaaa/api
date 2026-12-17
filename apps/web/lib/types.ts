@@ -102,7 +102,7 @@ export type MonitorDetail = MonitorSummary & {
   query_params: KV[];
   body: string | null;
   body_content_type: string | null;
-  auth: { type: "none" | "bearer" | "basic" | "api_key"; configured: boolean; hint: string };
+  auth: { type: "none" | "bearer" | "basic" | "api_key"; configured: boolean; hint: string; header_name?: string | null };
   timeout_ms: number;
   expected_statuses: number[];
   expected_content_type: string | null;

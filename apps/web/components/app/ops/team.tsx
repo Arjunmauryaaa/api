@@ -295,7 +295,7 @@ export function TeamPage() {
             toast({ kind: "success", title: "Member removed" });
             res.reload();
           } catch (e) {
-            toast({ kind: "error", title: "Couldn't remove", description: e instanceof Error ? e.message : undefined });
+            throw e; // ConfirmDialog shows the message and stays open
           }
         }}
       />
@@ -317,7 +317,7 @@ export function TeamPage() {
             toast({ kind: "success", title: "Invitation revoked" });
             res.reload();
           } catch (e) {
-            toast({ kind: "error", title: "Couldn't revoke", description: e instanceof Error ? e.message : undefined });
+            throw e; // ConfirmDialog shows the message and stays open
           }
         }}
       />

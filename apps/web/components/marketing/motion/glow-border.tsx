@@ -21,6 +21,7 @@ export function GlowRing() {
     <span aria-hidden className="pointer-events-none absolute -inset-[1.5px] -z-10 overflow-hidden rounded-[13px]">
       <span className={s.glowStatic} />
       <span className={s.glowSpin} />
+      <span className="absolute inset-[1.5px] rounded-[11.5px] bg-surface" />
     </span>
   );
 }

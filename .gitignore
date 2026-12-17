@@ -1,0 +1,24 @@
+# secrets
+.env
+.env.local
+# local data
+.pgdata/
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# node
+node_modules/
+apps/web/.next/
+apps/web/out/
+*.tsbuildinfo
+# os/editor
+.DS_Store
+Thumbs.db
+.vscode/
+# local artifacts
+.screenshots/
+apps/web/.screenshots/
+*.log
+.shot-tmp*

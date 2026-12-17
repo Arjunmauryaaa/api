@@ -1,0 +1,12 @@
+{
+  "name": "api-reliability-platform",
+  "private": true,
+  "scripts": {
+    "dev": "python scripts/dev.py",
+    "test:api": "cd apps/api && python -m pytest -q",
+    "test:web": "cd apps/web && npx tsc --noEmit && npm run lint",
+    "build:web": "cd apps/web && npm run build",
+    "db:start": "python scripts/devdb.py start",
+    "db:stop": "python scripts/devdb.py stop"
+  }
+}

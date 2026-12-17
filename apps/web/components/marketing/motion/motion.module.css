@@ -1,0 +1,153 @@
+/* Flat motion system: transform/opacity only, disabled under prefers-reduced-motion. */
+
+/* ---------- Flow diagram packets ---------- */
+.track {
+  position: absolute;
+  pointer-events: none;
+}
+.packetRunX,
+.packetRunY {
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+}
+.packetRunX {
+  animation: runX var(--dur, 7s) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  animation-delay: var(--delay, 0s);
+}
+.packetRunY {
+  animation: runY var(--dur, 7s) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  animation-delay: var(--delay, 0s);
+}
+@keyframes runX {
+  0% { transform: translateX(0); opacity: 0; }
+  4% { opacity: 1; }
+  92% { opacity: 1; }
+  100% { transform: translateX(100%); opacity: 0; }
+}
+@keyframes runY {
+  0% { transform: translateY(0); opacity: 0; }
+  4% { opacity: 1; }
+  92% { opacity: 1; }
+  100% { transform: translateY(100%); opacity: 0; }
+}
+
+/* Node "receives a packet" pulse ring */
+.nodeRing {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid var(--ring, #3859d6);
+  opacity: 0;
+  animation: ring var(--dur, 7s) ease-out infinite;
+  animation-delay: var(--delay, 0s);
+  pointer-events: none;
+}
+@keyframes ring {
+  0% { opacity: 0; transform: scale(1); }
+  3% { opacity: 0.9; transform: scale(1); }
+  14% { opacity: 0; transform: scale(1.06); }
+  100% { opacity: 0; transform: scale(1.06); }
+}
+
+/* Dashed connector drift */
+.dashX {
+  background-image: linear-gradient(to right, var(--color-line-strong) 50%, transparent 0);
+  background-size: 8px 1px;
+  background-repeat: repeat-x;
+}
+.dashY {
+  background-image: linear-gradient(to bottom, var(--color-line-strong) 50%, transparent 0);
+  background-size: 1px 8px;
+  background-repeat: repeat-y;
+}
+
+/* ---------- Glow border (recommended plan) ---------- */
+.glowWrap {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 13px;
+  padding: 1.5px;
+}
+.glowSpin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 250%;
+  aspect-ratio: 1;
+  z-index: -1;
+  background: conic-gradient(from 0deg, transparent 0deg, #3859d6 60deg, #17a78b 110deg, transparent 170deg, transparent 360deg);
+  transform: translate(-50%, -50%) rotate(0deg);
+  animation: spin 6s linear infinite;
+  will-change: transform;
+}
+.glowStatic {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: #3859d6;
+  opacity: 0.35;
+}
+@keyframes spin {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+/* ---------- Result reveal (tools) ---------- */
+.resultReveal {
+  animation: rise 240ms ease-out both;
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Hero dot drift ---------- */
+.dotDrift {
+  animation: drift 24s linear infinite;
+  will-change: transform;
+}
+@keyframes drift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(20px, 20px, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .packetRunX,
+  .packetRunY,
+  .nodeRing,
+  .glowSpin,
+  .resultReveal,
+  .dotDrift {
+    animation: none !important;
+  }
+  .packetRunX,
+  .packetRunY,
+  .nodeRing {
+    opacity: 0 !important;
+  }
+}
+
+/* ---------- Status page: refresh countdown + live dot ---------- */
+.refreshBar {
+  transform-origin: left center;
+  animation: fill var(--dur, 30s) linear forwards;
+}
+@keyframes fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.liveDot {
+  animation: live 2s ease-out infinite;
+}
+@keyframes live {
+  0% { box-shadow: 0 0 0 0 rgb(22 132 91 / 0.45); }
+  70% { box-shadow: 0 0 0 7px rgb(22 132 91 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(22 132 91 / 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refreshBar,
+  .liveDot {
+    animation: none !important;
+  }
+}

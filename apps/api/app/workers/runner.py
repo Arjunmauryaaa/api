@@ -44,7 +44,8 @@ def heartbeat(role: str, processed: int = 0) -> None:
     db = SessionLocal()
     try:
         stmt = insert(WorkerHeartbeat).values(
-            worker_id=f"{WORKER_ID}:{role}", role=role, last_seen=utc(), started_at=utc(), jobs_processed=processed
+            worker_id=f"{WORKER_ID}:{role}", role=role, last_seen=utc(), started_at=utc(), jobs_processed=processed,
+            region=get_settings().check_region,
         )
         stmt = stmt.on_conflict_do_update(
             index_elements=["worker_id"],
@@ -64,12 +65,23 @@ def schedule_due_checks() -> int:
         res = db.execute(
             text(
                 """
-                INSERT INTO scheduled_jobs (id, workspace_id, monitor_id, kind, run_at, status, attempts, created_at)
-                SELECT gen_random_uuid(), m.workspace_id, m.id, 'check', COALESCE(m.next_check_at, now()), 'queued', 0, now()
+                INSERT INTO scheduled_jobs (id, workspace_id, monitor_id, kind, run_at, status, attempts, created_at, region)
+                SELECT gen_random_uuid(), m.workspace_id, m.id, 'check', COALESCE(m.next_check_at, now()), 'queued', 0, now(),
+                       CASE WHEN m.confirm_pending_result_id IS NOT NULL THEN m.confirm_region END
                 FROM monitors m
                 WHERE m.is_paused = false AND m.archived_at IS NULL AND m.setup_state = 'ready'
                   AND (m.next_check_at IS NULL OR m.next_check_at <= now())
+                  AND (m.allow_writes OR m.method NOT IN ('POST', 'PUT', 'PATCH', 'DELETE'))
                 ON CONFLICT DO NOTHING
+                """
+            )
+        )
+        # A failure re-check routed to another check location that went quiet: let any worker run it.
+        db.execute(
+            text(
+                """
+                UPDATE scheduled_jobs SET region = NULL
+                WHERE status = 'queued' AND region IS NOT NULL AND run_at < now() - interval '60 seconds'
                 """
             )
         )
@@ -119,6 +131,12 @@ def cleanup_and_retention() -> None:
         else:
             db.add(AppMeta(key="retention_last_run", value=utc().isoformat()))
         db.commit()
+        # account / workspace deletions: hard purge once the grace window has passed
+        from app.modules.account import purge_deleted
+
+        purged = purge_deleted(db)
+        if any(purged.values()):
+            log.info("Purged deleted data: %s", purged)
         log.info("Retention pass complete")
     finally:
         db.close()
@@ -157,13 +175,13 @@ def claim_jobs(limit: int) -> list[tuple[uuid.UUID, uuid.UUID]]:
                        lease_expires_at = now() + make_interval(secs => :lease), attempts = attempts + 1
                 WHERE id IN (
                     SELECT id FROM scheduled_jobs
-                    WHERE status='queued' AND run_at <= now()
+                    WHERE status='queued' AND run_at <= now() AND (region IS NULL OR region = :region)
                     ORDER BY run_at LIMIT :n FOR UPDATE SKIP LOCKED
                 )
                 RETURNING id, monitor_id
                 """
             ),
-            {"w": WORKER_ID, "lease": s.job_lease_seconds, "n": limit},
+            {"w": WORKER_ID, "lease": s.job_lease_seconds, "n": limit, "region": s.check_region},
         ).all()
         db.commit()
         return [(r[0], r[1]) for r in rows]
@@ -269,7 +287,8 @@ async def notifications_loop(stop: asyncio.Event) -> None:
 
 async def main(role: str, concurrency: int) -> None:
     stop = asyncio.Event()
-    log.info("Worker %s starting (role=%s, concurrency=%s)", WORKER_ID, role, concurrency)
+    log.info("Worker %s starting (role=%s, concurrency=%s, check location=%s)", WORKER_ID, role, concurrency,
+             get_settings().check_region)
     tasks = []
     if role in ("all", "scheduler"):
         tasks.append(scheduler_loop(stop))
@@ -285,6 +304,9 @@ async def main(role: str, concurrency: int) -> None:
 
 if __name__ == "__main__":
     setup_logging()
+    from app.core.observability import init_sentry
+
+    init_sentry("worker")
     parser = argparse.ArgumentParser()
     parser.add_argument("--role", default="all", choices=["all", "scheduler", "checks", "notifications"])
     parser.add_argument("--concurrency", type=int, default=get_settings().worker_concurrency)

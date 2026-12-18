@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from app.services.importers.base import (
+    VAR_RE,
     AuthScheme,
     EndpointCandidate,
     ParseResult,
@@ -15,6 +16,7 @@ from app.services.importers.base import (
     split_headers,
     substitute,
 )
+from app.services.importers.chaining import infer_from_url, postman_events
 
 _DYNAMIC = re.compile(r"\{\{\s*\$([A-Za-z]+)\s*\}\}")
 
@@ -172,16 +174,16 @@ def parse(doc: dict[str, Any], environment: dict[str, Any] | None = None) -> Par
     result = ParseResult(format="postman", title=str(info.get("name") or "Postman collection")[:200])
     for v in doc.get("variable") or []:
         if isinstance(v, dict) and v.get("key") and not v.get("disabled"):
-            result.add_var(str(v["key"]), v.get("value"), secret=True if v.get("type") == "secret" else None, source="collection")
+            result.add_var(str(v["key"]), _val(v), secret=True if v.get("type") == "secret" else None, source="collection")
     if environment:
         env_name = environment.get("name") or "environment"
         for v in environment.get("values") or []:
             if isinstance(v, dict) and v.get("key") and v.get("enabled", True) is not False:
-                result.add_var(str(v["key"]), v.get("value"), secret=True if v.get("type") == "secret" else None,
+                result.add_var(str(v["key"]), _val(v), secret=True if v.get("type") == "secret" else None,
                                source=f"environment “{env_name}”")
     values = {k: v["value"] for k, v in result.variables.items() if v.get("value")}
 
-    def walk(items: list[Any], folder: list[str], inherited: tuple[dict | None, str, str]) -> None:
+    def walk(items: list[Any], folder: list[str], inherited: tuple[dict | None, str, str], outer_rules: list[dict[str, Any]]) -> None:
         for it in items or []:
             if not isinstance(it, dict):
                 continue
@@ -189,7 +191,10 @@ def parse(doc: dict[str, Any], environment: dict[str, Any] | None = None) -> Par
             if isinstance(it.get("item"), list):  # folder
                 name = str(it.get("name") or "Folder")
                 path = folder + [name]
-                walk(it["item"], path, _resolve_inherit(auth, inherited, f"folder:{'/'.join(path)}", f"folder “{' / '.join(path)}”"))
+                f_tests, f_pre = postman_events(it.get("event"))
+                _pre_literals(f_pre, result, f"folder “{name}”")
+                walk(it["item"], path, _resolve_inherit(auth, inherited, f"folder:{'/'.join(path)}", f"folder “{' / '.join(path)}”"),
+                     outer_rules + [{**r, "scope": "folder"} for r in f_tests])
                 continue
             req = it.get("request")
             if req is None:
@@ -227,20 +232,35 @@ def parse(doc: dict[str, Any], environment: dict[str, Any] | None = None) -> Par
                 filled = {k: substitute(v, values) or "" for k, v in secret.items()}
                 has = any(filled.get(k) and "{{" not in filled[k] for k in ("token", "api_key", "password"))
                 sid = result.add_scheme(scheme, secret if has else None)
+                if not has and any(VAR_RE.search(v or "") for v in secret.values()):
+                    result.secrets.setdefault("auth_templates", {})[sid] = secret
                 cand.auth_scheme_id, cand.auth_type, cand.auth_source = sid, scheme.type, scheme.source
             elif eff[0] and (eff[0].get("type") or "").lower() not in ("noauth", ""):
                 cand.warnings.append(f"Uses a sign-in method ({eff[0].get('type')}) Pulseboard can't send automatically.")
             split_headers(headers, result, cand, "request header", cand.key)
+            # chaining: test scripts that set variables from the response
+            r_tests, r_pre = postman_events(it.get("event"))
+            _pre_literals(r_pre, result, f"“{name}” pre-request script")
+            cand.produces = [{**r, "scope": "request"} for r in r_tests if r.get("source") != "literal"] + [
+                r for r in outer_rules if r.get("source") != "literal" and r["var"] not in {x["var"] for x in r_tests}
+            ]
+            if found:
+                cand.auth_templates = [t for t in found[1].values() if isinstance(t, str) and VAR_RE.fullmatch(t.strip())]
             # saved examples
             for ex in it.get("response") or []:
                 if not isinstance(ex, dict):
                     continue
+                orig = ex.get("originalRequest")
+                if isinstance(orig, dict):
+                    ex_url, _q = _url_of(orig.get("url"))
+                    ex_url = _postman_path_vars(ex_url, orig.get("url"))
+                    for k, v in infer_from_url(url, ex_url).items():
+                        cand.inferred.setdefault(k, v)
                 code = ex.get("code")
-                if isinstance(code, int) and 200 <= code < 300:
+                if isinstance(code, int) and 200 <= code < 300 and not cand.example_response:
                     cand.expected_status = code
                     if ex.get("body"):
                         cand.example_response = str(ex["body"])[:8000]
-                    break
             res_url = substitute(cand.url_template, values) or ""
             origin = origin_of(res_url)
             if origin:
@@ -249,8 +269,24 @@ def parse(doc: dict[str, Any], environment: dict[str, Any] | None = None) -> Par
             result.candidates.append(cand)
 
     root_auth = doc.get("auth")
-    walk(doc.get("item") or [], [], _resolve_inherit(root_auth, (None, "", ""), "collection", "the whole collection"))
+    c_tests, c_pre = postman_events(doc.get("event"))
+    _pre_literals(c_pre, result, "collection pre-request script")
+    walk(doc.get("item") or [], [], _resolve_inherit(root_auth, (None, "", ""), "collection", "the whole collection"),
+         [{**r, "scope": "collection"} for r in c_tests])
     return result
+
+
+def _val(v: dict[str, Any]) -> Any:
+    for k in ("value", "currentValue", "current", "initialValue", "initial"):
+        if v.get(k) not in (None, ""):
+            return v.get(k)
+    return v.get("value")
+
+
+def _pre_literals(rules: list[dict[str, Any]], result: ParseResult, where: str) -> None:
+    for r in rules:
+        if r.get("source") == "literal" and r.get("value"):
+            result.add_var(r["var"], r["value"], source=where)
 
 
 def _resolve_inherit(auth: Any, inherited: tuple[dict | None, str, str], sid: str, source: str) -> tuple[dict | None, str, str]:

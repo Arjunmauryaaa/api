@@ -12,6 +12,12 @@ export type ImportVariable = {
   auth_only: boolean;
   source: string;
   used_by: number;
+  /** filled: in the file · chained: set by another request's response · inferred: from a saved example · unknown */
+  resolution?: "filled" | "chained" | "inferred" | "unknown";
+  missing?: boolean;
+  produced_by?: { key: string; name: string; method: string; source: string; path: string | null; header: string | null; runtime: boolean } | null;
+  inferred_value?: string | null;
+  inferred_from?: string | null;
 };
 
 export type AuthScheme = {
@@ -23,6 +29,8 @@ export type AuthScheme = {
   value_found: boolean;
   applies_to: string[];
   count: number;
+  /** The token is set by another request (e.g. Login): nothing to enter. */
+  auto?: { var: string; from_key: string; from_name: string; path: string | null } | null;
 };
 
 export type Candidate = {
@@ -46,6 +54,9 @@ export type Candidate = {
   description: string | null;
   warnings: string[];
   needs_values: string[];
+  produces?: { var: string; source: string; path: string | null; header: string | null }[];
+  uses?: string[];
+  safe?: boolean;
 };
 
 export type ImportPlan = {
@@ -71,8 +82,49 @@ export type ImportData = {
   warnings: string[];
   stats: { endpoints: number; folders: number; with_sign_in: number; need_values: number; with_warnings: number; skipped: number; methods: Record<string, number> };
   created_keys: string[];
+  run?: RunState | null;
   expires_at: string;
   plan: ImportPlan;
+};
+
+export type RunPlanItem = {
+  key: string;
+  name: string;
+  method: string;
+  url: string;
+  selected: boolean;
+  helper: boolean;
+  safe: boolean;
+  will_run: boolean;
+  needs: { var: string; from_key: string; from_name: string }[];
+  produces: string[];
+};
+
+export type RunResult = {
+  key: string;
+  name: string;
+  method: string;
+  url: string;
+  outcome: "passed" | "failed" | "skipped";
+  message: string | null;
+  status_code: number | null;
+  latency_ms: number | null;
+  captured: { var: string; value: string; from: string | null }[];
+  checks: { label: string; passed: boolean }[];
+  body_preview?: string | null;
+  suggestions?: Suggestion[];
+};
+
+export type RunState = {
+  id: string;
+  plan: RunPlanItem[];
+  results: RunResult[];
+  index: number;
+  total: number;
+  done: boolean;
+  summary: { passed: number; failed: number; skipped: number };
+  captured_names: string[];
+  new?: RunResult[];
 };
 
 export type Suggestion = {
@@ -105,9 +157,19 @@ export type SampleResult = {
 };
 
 export type CommitResult = {
-  created: { key: string; monitor_id: string; name: string }[];
+  created: { key: string; monitor_id: string; name: string; signs_in_with?: string }[];
   skipped: { key: string; name: string; reason: string }[];
-  needs_credentials: { key: string; monitor_id: string; name: string; scheme_id: string; label: string | null; type: string; header_name: string | null }[];
+  needs_credentials: {
+    key: string;
+    monitor_id: string;
+    name: string;
+    scheme_id: string | null;
+    label: string | null;
+    type: string | null;
+    header_name: string | null;
+    missing_values?: string[];
+    setup_state?: "needs_credentials" | "needs_input";
+  }[];
   notes: string[];
   project: { id: string; name: string; client_id: string; client_name: string };
   interval_seconds: number;
@@ -177,3 +239,14 @@ export const FORMAT_HELP: { id: string; title: string; how: string; ext: string 
   { id: "csv", title: "Spreadsheet", how: "Save your sheet as CSV with a URL column (Name, Method, Expected status are optional).", ext: ".csv" },
   { id: "curl", title: "cURL or a list", how: "Paste commands a developer sent you, or links copied from a doc.", ext: "paste" },
 ];
+
+/** "group_id" -> "Group ID", "baseUrl" -> "Base URL". */
+export function humanizeVar(name: string): string {
+  const t = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_\-.]+/g, " ")
+    .trim()
+    .replace(/\bid\b/gi, "ID")
+    .replace(/\burl\b/gi, "URL");
+  return t ? t[0].toUpperCase() + t.slice(1) : name;
+}

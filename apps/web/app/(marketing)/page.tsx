@@ -22,11 +22,12 @@ import { getTool, TOOLS, type ToolSlug } from "@/lib/tools/registry";
 import { absUrl, pageMetadata } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 import { HOME_FAQ } from "@/components/marketing/home-faq";
+import { WhyPulseboard } from "@/components/marketing/why-pulseboard";
 
 export const metadata: Metadata = pageMetadata({
-  title: `${SITE.name}: API uptime monitoring and response validation for agencies`,
+  title: `${SITE.name}: API monitoring for agencies, with every failure explained in plain English`,
   description:
-    "Monitor API uptime, validate responses and detect breaking changes across all your client projects from one place. Free plan and free developer tools.",
+    "Know the moment any client API breaks, and exactly why. Import from Postman, OpenAPI, cURL or HAR, get plain-English explanations, confirmed alerts and branded client reports. Free plan.",
   path: "/",
   absoluteTitle: true,
 });
@@ -76,6 +77,13 @@ export default async function HomePage() {
           operatingSystem: "Web",
           url: absUrl("/"),
           description: SITE.description,
+          featureList: [
+            "Multi-client API monitoring for agencies",
+            "Import from Postman, OpenAPI, cURL and HAR",
+            "Plain-English failure explanations",
+            "Response and JSON Schema validation",
+            "Client reliability reports",
+          ],
           ...(free ? { offers: { "@type": "Offer", price: String(free.price_monthly), priceCurrency: "INR" } } : {}),
         }}
       />
@@ -115,6 +123,8 @@ export default async function HomePage() {
           </ul>
         </Container>
       </section>
+
+      <WhyPulseboard />
 
       {/* Workflow */}
       <section aria-labelledby="workflow" className="border-b border-line">

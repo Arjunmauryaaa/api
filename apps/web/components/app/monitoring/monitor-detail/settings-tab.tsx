@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { Card, FormError } from "@/components/app/ui";
 import { fieldErrorsOf } from "../common";
+import { SetupStepNote } from "@/components/app/import/needs-credentials";
 import {
   BasicSection,
   ExpectSection,
@@ -111,6 +112,7 @@ export function SettingsTab({
 
   return (
     <form onSubmit={save} noValidate className="flex flex-col gap-5">
+      <SetupStepNote monitor={monitor} />
       {!canManage && (
         <p className="rounded-[8px] border border-line bg-surface px-3 py-2 text-[13px] text-muted">You have read-only access. Ask an admin to change this monitor&apos;s settings.</p>
       )}

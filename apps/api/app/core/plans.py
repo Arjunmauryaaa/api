@@ -1,6 +1,7 @@
 """Central plan catalogue. The ONLY place subscription limits and features are defined.
 
-Prices are illustrative hypotheses (INR) to be validated with customers.
+Prices are illustrative hypotheses (INR for India/Razorpay, USD for Stripe) to be validated with customers.
+The amount actually charged comes from the price/plan configured in the payment provider.
 """
 from __future__ import annotations
 
@@ -11,6 +12,8 @@ PLANS: dict[str, dict[str, Any]] = {
         "name": "Free",
         "price_monthly": 0,
         "price_annual": 0,
+        "price_usd_monthly": 0,
+        "price_usd_annual": 0,
         "description": "For trying the platform on a handful of endpoints.",
         "limits": {
             "workspaces": 1,
@@ -31,6 +34,9 @@ PLANS: dict[str, dict[str, Any]] = {
             "client_reports": False,
             "branded_reports": False,
             "report_sharing": False,
+            "status_pages": True,  # white-label client status pages
+            "custom_domains": False,  # status.client.com for status pages
+            "remove_powered_by": False,  # hide the "Powered by" badge
             "audit_logs": False,
             "ai_features": False,
         },
@@ -40,6 +46,8 @@ PLANS: dict[str, dict[str, Any]] = {
         "name": "Developer",
         "price_monthly": 499,
         "price_annual": 4990,
+        "price_usd_monthly": 9,
+        "price_usd_annual": 90,
         "description": "For independent developers looking after a few clients.",
         "limits": {
             "workspaces": 1,
@@ -60,6 +68,9 @@ PLANS: dict[str, dict[str, Any]] = {
             "client_reports": True,
             "branded_reports": False,
             "report_sharing": False,
+            "status_pages": True,  # white-label client status pages
+            "custom_domains": False,  # status.client.com for status pages
+            "remove_powered_by": False,  # hide the "Powered by" badge
             "audit_logs": False,
             "ai_features": False,
         },
@@ -69,6 +80,8 @@ PLANS: dict[str, dict[str, Any]] = {
         "name": "Agency",
         "price_monthly": 1999,
         "price_annual": 19990,
+        "price_usd_monthly": 29,
+        "price_usd_annual": 290,
         "description": "For agencies managing reliability across many client projects.",
         "limits": {
             "workspaces": 1,
@@ -89,6 +102,9 @@ PLANS: dict[str, dict[str, Any]] = {
             "client_reports": True,
             "branded_reports": True,
             "report_sharing": True,
+            "status_pages": True,  # white-label client status pages
+            "custom_domains": True,  # status.client.com for status pages
+            "remove_powered_by": True,  # hide the "Powered by" badge
             "audit_logs": False,
             "ai_features": False,
         },
@@ -98,6 +114,8 @@ PLANS: dict[str, dict[str, Any]] = {
         "name": "Agency Pro",
         "price_monthly": 4999,
         "price_annual": 49990,
+        "price_usd_monthly": 79,
+        "price_usd_annual": 790,
         "description": "For larger agencies with more clients, members and history.",
         "limits": {
             "workspaces": 3,
@@ -118,6 +136,9 @@ PLANS: dict[str, dict[str, Any]] = {
             "client_reports": True,
             "branded_reports": True,
             "report_sharing": True,
+            "status_pages": True,  # white-label client status pages
+            "custom_domains": True,  # status.client.com for status pages
+            "remove_powered_by": True,  # hide the "Powered by" badge
             "audit_logs": True,
             "ai_features": False,  # future optional add-on; disabled for the initial release
         },

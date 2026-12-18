@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useContext, useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Activity, ArrowRight, Building2, Check, FolderKanban, LogOut } from "lucide-react";
@@ -17,7 +17,7 @@ import { OnboardingCtx, useSession } from "@/components/app/session";
 import { Logo } from "@/components/app/shell";
 import { FormError, UpgradeNotice } from "@/components/app/ui";
 import { applyFieldErrors, WS_KEY } from "./hooks";
-import { browserTimezone, TimezoneSelect } from "./shared";
+import { browserTimezone } from "./shared";
 
 /** Entry: brand-new users get OnboardingCtx (no workspace yet); existing users get the normal session. */
 export function Onboarding() {
@@ -76,8 +76,12 @@ function OnboardingFlow({ user, current }: { user: User; current: { ws: Workspac
             onCreated={(w) => {
               localStorage.setItem(WS_KEY, w.id);
               setApiWorkspace(w.id);
+              // Straight to the dashboard: its welcome screen offers "paste a link", "import" or "try a sample".
+              // No client or project is required first; quick-add creates "My APIs" / "General" when needed.
               setCreated(w);
-              if (wantsNew) router.replace("/app/onboarding");
+              // Full reload so the session picks up the new company.
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+              window.location.href = "/app/overview";
             }}
           />
         )}
@@ -97,13 +101,12 @@ function CreateWorkspace({ first, firstName, onCreated }: { first: boolean; firs
   const toast = useToast();
   const [error, setError] = useState<unknown>(null);
   const form = useForm<WsValues>({ resolver: zodResolver(wsSchema), defaultValues: { name: "", timezone: browserTimezone() } });
-  const tz = useWatch({ control: form.control, name: "timezone" });
 
   const onSubmit = form.handleSubmit(async (values) => {
     setError(null);
     try {
       const r = await api<Workspace>("/workspaces", { body: values });
-      toast({ kind: "success", title: "Workspace created", description: r.data.name });
+      toast({ kind: "success", title: "You're all set", description: r.data.name });
       onCreated({ id: r.data.id, name: r.data.name });
     } catch (e) {
       if (!applyFieldErrors(e, form.setError, ["name", "timezone"])) setError(e);
@@ -112,26 +115,23 @@ function CreateWorkspace({ first, firstName, onCreated }: { first: boolean; firs
 
   return (
     <div>
-      <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">{first ? "Welcome" : "New workspace"}</p>
+      <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">{first ? "Welcome" : "New company"}</p>
       <h1 className="mt-2 text-[26px] font-semibold leading-tight tracking-[-0.015em] text-ink">
-        {first ? `Hi ${firstName}, let's set up your agency` : "Create another workspace"}
+        {first ? `Hi ${firstName}, what's your company called?` : "Add another company"}
       </h1>
       <p className="mt-2 max-w-[52ch] text-[14px] leading-relaxed text-muted">
-        A workspace holds your clients, their projects and every API you monitor. Your team joins it, and billing applies to it.
+        That&apos;s all we need to get started. Next, you&apos;ll add your first API: paste a link, import a file, or try our sample.
       </p>
       <form onSubmit={onSubmit} noValidate className="mt-8 surface-elevated rounded-[12px] border border-line p-5 sm:p-6">
         <div className="grid gap-4">
-          <Field label="Agency or workspace name" error={form.formState.errors.name?.message} hint="Usually your agency's name. Shown on client reports.">
+          <Field label="Company name" error={form.formState.errors.name?.message} hint="Your agency or company. Shown on reports you share with clients.">
             {(p) => <Input {...p} autoFocus placeholder="Northwind Digital" {...form.register("name")} />}
-          </Field>
-          <Field label="Time zone" error={form.formState.errors.timezone?.message} hint="Used for reports and daily summaries.">
-            {(p) => <TimezoneSelect {...p} value={tz} onChange={(v) => form.setValue("timezone", v, { shouldDirty: true })} />}
           </Field>
           {error instanceof ApiError && error.status === 402 ? <UpgradeNotice error={error} /> : <FormError error={error} />}
         </div>
         <div className="mt-6 flex justify-end">
           <Button type="submit" loading={form.formState.isSubmitting}>
-            Create workspace <ArrowRight className="size-4" />
+            Continue <ArrowRight className="size-4" />
           </Button>
         </div>
       </form>

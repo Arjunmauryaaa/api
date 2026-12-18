@@ -21,6 +21,8 @@ generated development .env). This allowlist is refused when APP_ENV=production.
 from __future__ import annotations
 
 import json
+import secrets
+import os
 import re
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -99,6 +101,85 @@ border-radius:8px;background:#fff;cursor:pointer}button.on{background:#171a22;co
 <script>async function s(m){await fetch('/__mode/'+m,{method:'POST'});location.reload()}</script></body></html>"""
 
 
+# ---------------------------------------------------------------- org-management API (chained Postman fixture)
+# POST /v1/auth/login -> short-lived bearer token; groups and roles need it. In-memory storage.
+TOKEN_TTL_S = int(os.environ.get("SAMPLE_TOKEN_TTL", "45"))
+ORG = {"tokens": {}, "groups": {}, "roles": {}, "next": 1}
+
+
+def _org_route(handler, method: str) -> bool:
+    url = urlsplit(handler.path)
+    path = url.path
+    if not (path.startswith("/v1/auth/") or path.startswith("/v1/groups") or path.startswith("/v1/roles")):
+        return False
+    length = int(handler.headers.get("Content-Length") or 0)
+    try:
+        payload = json.loads(handler.rfile.read(length) or b"{}") if length else {}
+    except ValueError:
+        payload = {}
+    if path == "/v1/auth/login" and method == "POST":
+        if payload.get("email") == "admin@sample.test" and payload.get("password") == "demo-pass":
+            tok = "tok_" + secrets.token_hex(12)
+            ORG["tokens"][tok] = time.time() + TOKEN_TTL_S
+            handler._json(200, {"data": {"token": tok, "expires_in": TOKEN_TTL_S, "user": {"id": 1, "email": "admin@sample.test"}}})
+        else:
+            handler._json(401, {"error": "invalid_credentials"})
+        return True
+    auth = handler.headers.get("Authorization") or ""
+    tok = auth[7:] if auth.startswith("Bearer ") else ""
+    exp = ORG["tokens"].get(tok)
+    if not exp or exp < time.time():
+        handler._json(401, {"error": "token_expired" if exp else "invalid_token"})
+        return True
+
+    def new_id() -> int:
+        ORG["next"] += 1
+        return ORG["next"] - 1
+
+    m = re.fullmatch(r"/v1/(groups|roles)(?:/([^/]+))?", path)
+    if not m:
+        handler._json(404, {"error": "not_found"})
+        return True
+    kind, ident = m.group(1), m.group(2)
+    store = ORG[kind]
+    if ident is None:
+        if method == "GET":
+            handler._json(200, {"data": list(store.values()), "count": len(store)})
+        elif method == "POST":
+            if not payload.get("name"):
+                handler._json(422, {"error": "name_required"})
+                return True
+            item = {"id": new_id(), "name": payload["name"]}
+            if kind == "roles":
+                item["group_id"] = payload.get("group_id")
+            store[str(item["id"])] = item
+            handler.send_response(201)
+            raw = json.dumps({"data": item}).encode()
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("X-Request-Id", "req_" + secrets.token_hex(6))
+            handler.send_header("Content-Length", str(len(raw)))
+            handler.end_headers()
+            handler.wfile.write(raw)
+        else:
+            handler._json(405, {"error": "method_not_allowed"})
+        return True
+    item = store.get(ident)
+    if item is None:
+        handler._json(404, {"error": "not_found", "id": ident})
+        return True
+    if method == "GET":
+        handler._json(200, {"data": item})
+    elif method in ("PATCH", "PUT"):
+        item.update({k: v for k, v in payload.items() if k in ("name", "group_id")})
+        handler._json(200, {"data": item})
+    elif method == "DELETE":
+        store.pop(ident, None)
+        handler._json(200, {"data": {"id": item["id"], "deleted": True}})
+    else:
+        handler._json(405, {"error": "method_not_allowed"})
+    return True
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print(f"[sample-api] {self.command} {self.path} -> mode={STATE['mode']}")
@@ -112,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):  # noqa: N802
+        if _org_route(self, "GET"):
+            return
         mode = STATE["mode"]
         if self.path == "/":
             buttons = "".join(
@@ -164,7 +247,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"status": "ok"})
         return self._json(404, {"error": "not_found"})
 
+    def do_PATCH(self):  # noqa: N802
+        if not _org_route(self, "PATCH"):
+            self._json(404, {"error": "not_found"})
+
+    def do_PUT(self):  # noqa: N802
+        if not _org_route(self, "PUT"):
+            self._json(404, {"error": "not_found"})
+
+    def do_DELETE(self):  # noqa: N802
+        if not _org_route(self, "DELETE"):
+            self._json(404, {"error": "not_found"})
+
     def do_POST(self):  # noqa: N802
+        if _org_route(self, "POST"):
+            return
         if self.path.startswith("/v1/orders"):
             length = int(self.headers.get("Content-Length") or 0)
             try:

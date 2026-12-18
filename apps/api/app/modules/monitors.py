@@ -29,7 +29,11 @@ from app.models import (
     Project,
 )
 from app.modules.common import Schema, audit, bucket_for, iso, paginate, resolve_range
+from app.services import confirmation
 from app.services.check_runner import build_probe_request, load_secret, run_check
+from app.services.dependencies import CATALOG as DEPENDENCY_CATALOG
+from app.services.diagnosis import from_probe as diagnose_probe
+from app.services.diagnosis import from_stored as diagnose_stored
 from app.services.entitlements import entitlements, require_capacity, require_feature, require_interval
 from app.services.http_probe import probe
 from app.services.response_validator import (
@@ -42,6 +46,7 @@ from app.services.response_validator import (
     max_severity,
 )
 from app.services.ssrf import BlockedDestination, DnsFailure, parse_target, resolve_safe
+from app.services.write_safety import DELETE_CONFIRM_MSG, WRITE_NOTE, confirmed, is_write, writes_allowed
 
 router = APIRouter(tags=["monitors"])
 
@@ -194,9 +199,14 @@ class MonitorIn(RequestConfig, Expect):
     interval_seconds: int = 300
     baseline_enabled: bool = False
     change_policy: Literal["ignore", "warn", "fail"] = "warn"
-    failure_threshold: int = Field(default=2, ge=1, le=10)
+    failure_threshold: int = Field(default=1, ge=1, le=10)
+    confirm_failures: bool = True  # re-check a failure (another location when available) before alerting
     degraded_creates_incident: bool = False
     notification_channel_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
+    # write methods (POST/PUT/PATCH/DELETE) only run on a schedule when explicitly confirmed;
+    # DELETE needs confirm_delete as well. Unconfirmed write monitors are created paused.
+    allow_writes: bool = False
+    confirm_delete: bool = False
 
     @field_validator("interval_seconds")
     @classmethod
@@ -225,8 +235,11 @@ class MonitorPatch(Schema):
     baseline_enabled: bool | None = None
     change_policy: Literal["ignore", "warn", "fail"] | None = None
     failure_threshold: int | None = Field(default=None, ge=1, le=10)
+    confirm_failures: bool | None = None
     degraded_creates_incident: bool | None = None
     notification_channel_ids: list[uuid.UUID] | None = None
+    allow_writes: bool | None = None
+    confirm_delete: bool | None = None
 
     @field_validator("method")
     @classmethod
@@ -388,6 +401,13 @@ def monitor_out(db: Session, m: Monitor, names: dict | None = None, full: bool =
         "setup_state": m.setup_state,
         "setup_note": m.setup_note,
         "setup_auth": _setup_auth_public(m.setup_auth),
+        "setup_step": m.setup_step,
+        "confirm_failures": m.confirm_failures,
+        "flaky_count": m.flaky_count,
+        "dependency_key": m.dependency_key,
+        "changes_data": is_write(m.method),
+        "allow_writes": bool(m.allow_writes) if is_write(m.method) else False,
+        "archived_at": iso(m.archived_at),
     }
     if full:
         cred = db.execute(select(MonitorCredential).where(MonitorCredential.monitor_id == m.id)).scalar_one_or_none()
@@ -447,7 +467,7 @@ def monitor_out(db: Session, m: Monitor, names: dict | None = None, full: bool =
 def _setup_auth_public(a: dict | None) -> dict | None:
     if not a:
         return None
-    return {k: a.get(k) for k in ("type", "header_name", "label", "scheme_key", "requested_to", "requested_at") if k in a}
+    return {k: a.get(k) for k in ("type", "header_name", "label", "scheme_key", "requested_to", "requested_at", "needs_values") if k in a}
 
 
 def _api_key_header(cred: MonitorCredential | None) -> str | None:
@@ -487,15 +507,18 @@ def list_monitors(
     client_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
     environment: str | None = Query(None, max_length=32),
-    status: str | None = Query(None, pattern="^(operational|degraded|down|paused|pending)$"),
+    status: str | None = Query(None, pattern="^(operational|degraded|down|paused|pending|archived)$"),
     kind: str | None = Query(None, pattern="^(api|dependency)$"),
-    setup_state: str | None = Query(None, pattern="^(ready|needs_credentials)$"),
+    setup_state: str | None = Query(None, pattern="^(ready|needs_credentials|needs_input|needs_setup)$"),
     q: str | None = Query(None, max_length=100),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    stmt = ctx.scope(select(Monitor).where(Monitor.archived_at.is_(None)), Monitor)
+    archived = status == "archived"
+    stmt = ctx.scope(select(Monitor).where(Monitor.archived_at.is_not(None) if archived else Monitor.archived_at.is_(None)), Monitor)
+    if archived:
+        status = None
     if client_id:
         stmt = stmt.where(Monitor.client_id == client_id)
     if project_id:
@@ -504,7 +527,9 @@ def list_monitors(
         stmt = stmt.where(Monitor.project_id.in_(select(Project.id).where(Project.environment == environment.lower())))
     if kind:
         stmt = stmt.where(Monitor.kind == kind)
-    if setup_state:
+    if setup_state == "needs_setup":
+        stmt = stmt.where(Monitor.setup_state != "ready")
+    elif setup_state:
         stmt = stmt.where(Monitor.setup_state == setup_state)
     if status == "paused":
         stmt = stmt.where(Monitor.is_paused.is_(True))
@@ -548,6 +573,8 @@ async def create_monitor_record(
     if not destination_checked:
         await _check_destination(body.url)
     waiting = setup_state != "ready"
+    writes_ok = confirmed(body.method, body.allow_writes, body.confirm_delete)
+    hold_write = is_write(body.method) and not writes_ok
     m = Monitor(
         workspace_id=ctx.ws_id,
         client_id=project.client_id,
@@ -569,15 +596,17 @@ async def create_monitor_record(
         baseline_enabled=body.baseline_enabled,
         change_policy=body.change_policy,
         failure_threshold=body.failure_threshold,
+        confirm_failures=body.confirm_failures,
         degraded_creates_incident=body.degraded_creates_incident,
         notification_channel_ids=channels,
-        status="paused" if waiting else "pending",
-        is_paused=waiting,
-        next_check_at=None if waiting else datetime.now(timezone.utc),  # first check right away
+        status="paused" if waiting or hold_write else "pending",
+        is_paused=waiting or hold_write,
+        next_check_at=None if waiting or hold_write else datetime.now(timezone.utc),  # first check right away
         created_by=ctx.user.id,
         setup_state=setup_state,
-        setup_note=setup_note,
+        setup_note=setup_note if waiting or not hold_write else WRITE_NOTE,
         setup_auth=setup_auth,
+        allow_writes=writes_ok,
     )
     ctx.db.add(m)
     ctx.db.flush()
@@ -590,11 +619,41 @@ async def create_monitor_record(
 
 
 def require_ready(m: Monitor) -> None:
+    if m.setup_state == "needs_input":
+        raise conflict(
+            "NEEDS_INPUT",
+            "This monitor is waiting for a few details (like an ID). Complete its setup (or ask a developer) and it starts automatically.",
+        )
     if m.setup_state != "ready":
         raise conflict(
             "NEEDS_CREDENTIALS",
             "This monitor is waiting for sign-in details. Add the credentials (or ask a developer) and it starts automatically.",
         )
+
+
+def require_writes_confirmed(m: Monitor) -> None:
+    if not writes_allowed(m):
+        raise conflict(
+            "WRITES_NOT_CONFIRMED",
+            f"{m.name}: {WRITE_NOTE} Turn it on from the monitor page first.",
+            {"monitor_id": str(m.id), "method": m.method},
+        )
+
+
+def _apply_write_confirmation(m: Monitor, data: dict, method_before: str) -> None:
+    """PATCH: set/clear the write confirmation; a method change to a write method needs a new one."""
+    if "allow_writes" in data and data["allow_writes"] is not None:
+        if data["allow_writes"] and is_write(m.method):
+            if not confirmed(m.method, True, data.get("confirm_delete")):
+                raise bad_request("DELETE_CONFIRM_REQUIRED", DELETE_CONFIRM_MSG)
+            m.allow_writes = True
+        else:
+            m.allow_writes = False
+    elif m.method != method_before and is_write(m.method):
+        m.allow_writes = False
+    if not writes_allowed(m) and not m.is_paused:
+        m.is_paused, m.status, m.next_check_at = True, "paused", None
+        m.setup_note = WRITE_NOTE
 
 
 @router.post("/monitors", status_code=201)
@@ -604,7 +663,8 @@ async def create_monitor(body: MonitorIn, request: Request, ctx: WorkspaceContex
     m = await create_monitor_record(ctx, body)
     audit(ctx.db, ctx.ws_id, ctx.user.id, "monitor.created", "monitor", m.id, f"Created monitor {m.name}")
     ctx.db.commit()
-    return ok(monitor_out(ctx.db, m, _names(ctx.db, [m]), full=True), "Monitor created. The first check runs within seconds.")
+    msg = ("Monitor created and paused: " + WRITE_NOTE) if not writes_allowed(m) else "Monitor created. The first check runs within seconds."
+    return ok(monitor_out(ctx.db, m, _names(ctx.db, [m]), full=True), msg)
 
 
 @router.post("/monitors/test")
@@ -655,6 +715,8 @@ async def test_request(body: TestIn, request: Request, ctx: WorkspaceContext = D
             "failures": ev.failures,
             "reason": ev.reason,
             "fields_detected": len(ev.shape or {}),
+            "diagnosis": diagnose_probe(res, ev, timeout_ms=body.timeout_ms, max_response_ms=body.max_response_ms,
+                                        auth_type=body.auth.type, url=body.url, method=body.method),
         }
     )
 
@@ -670,6 +732,12 @@ def get_monitor(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_c
     out["active_incident"] = {"id": str(inc.id), "title": inc.title, "status": inc.status, "started_at": iso(inc.started_at)} if inc else None
     out["history_days"] = entitlements(ctx.db, ctx.ws_id)["limits"]["history_days"]
     out["region"] = get_settings().monitoring_region
+    out["last_failure"], out["current_streak"] = failure_context(ctx.db, m)
+    out["check_locations"] = confirmation.locations_summary(ctx.db, m)
+    out["flaky"] = confirmation.flaky_summary(ctx.db, m)
+    out["awaiting_confirmation"] = m.confirm_pending_result_id is not None
+    dep = DEPENDENCY_CATALOG.get(m.dependency_key or "")
+    out["dependency"] = {k: dep[k] for k in ("key", "name", "category", "status_page", "note")} if dep else None
     return ok(out)
 
 
@@ -678,6 +746,7 @@ async def patch_monitor(monitor_id: str, body: MonitorPatch, ctx: WorkspaceConte
     ctx.require("manage")
     m = _get_monitor(ctx, monitor_id)
     data = body.model_dump(exclude_unset=True)
+    method_before = m.method
     if "interval_seconds" in data and data["interval_seconds"]:
         require_interval(ctx.db, ctx.ws_id, data["interval_seconds"])
     _features_check(
@@ -697,13 +766,14 @@ async def patch_monitor(monitor_id: str, body: MonitorPatch, ctx: WorkspaceConte
     simple = (
         "name", "kind", "url", "method", "body", "body_content_type", "timeout_ms", "interval_seconds",
         "expected_statuses", "expected_content_type", "max_response_ms", "json_schema", "baseline_enabled",
-        "change_policy", "failure_threshold", "degraded_creates_incident",
+        "change_policy", "failure_threshold", "degraded_creates_incident", "confirm_failures",
     )
     for k in simple:
         if k in data:
             v = data[k]
             if v is None and k in ("name", "kind", "url", "method", "timeout_ms", "interval_seconds", "expected_statuses",
-                                   "baseline_enabled", "change_policy", "failure_threshold", "degraded_creates_incident"):
+                                   "baseline_enabled", "change_policy", "failure_threshold", "degraded_creates_incident",
+                                   "confirm_failures"):
                 continue
             setattr(m, k, v)
     if body.headers is not None:
@@ -714,6 +784,7 @@ async def patch_monitor(monitor_id: str, body: MonitorPatch, ctx: WorkspaceConte
         _set_credentials(ctx.db, m, body.auth)
     if body.assertions is not None:
         _set_assertions(ctx.db, m, body.assertions)
+    _apply_write_confirmation(m, data, method_before)
     if "interval_seconds" in data and not m.is_paused:
         m.next_check_at = min(m.next_check_at or datetime.now(timezone.utc), datetime.now(timezone.utc) + timedelta(seconds=m.interval_seconds))
     audit(ctx.db, ctx.ws_id, ctx.user.id, "monitor.updated", "monitor", m.id, f"Updated monitor {m.name}",
@@ -756,6 +827,7 @@ def resume(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_contex
     ctx.require("manage")
     m = _get_monitor(ctx, monitor_id)
     require_ready(m)
+    require_writes_confirmed(m)
     require_interval(ctx.db, ctx.ws_id, m.interval_seconds)
     m.is_paused = False
     m.status = "pending"
@@ -766,20 +838,120 @@ def resume(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_contex
     return ok(monitor_out(ctx.db, m, _names(ctx.db, [m])), "Monitor resumed.")
 
 
+class AllowWritesIn(Schema):
+    allow: bool = True
+    confirm_delete: bool = False  # required (true) to schedule a DELETE
+    resume: bool = True  # start checking right away
+
+
+@router.post("/monitors/{monitor_id}/allow-writes")
+def allow_writes(monitor_id: str, body: AllowWritesIn, ctx: WorkspaceContext = Depends(get_workspace_context)):
+    """Explicitly allow (or stop) a POST/PUT/PATCH/DELETE monitor running on a schedule."""
+    ctx.require("manage")
+    m = _get_monitor(ctx, monitor_id)
+    if not is_write(m.method):
+        raise bad_request("NOT_A_WRITE", "This monitor only reads data; it doesn't need a confirmation.")
+    if not body.allow:
+        m.allow_writes = False
+        m.is_paused, m.status, m.next_check_at = True, "paused", None
+        audit(ctx.db, ctx.ws_id, ctx.user.id, "monitor.writes_disallowed", "monitor", m.id, f"Stopped scheduled {m.method} for {m.name}")
+        ctx.db.commit()
+        return ok(monitor_out(ctx.db, m, _names(ctx.db, [m])), "Paused. It won't change data on a schedule.")
+    if not confirmed(m.method, True, body.confirm_delete):
+        raise bad_request("DELETE_CONFIRM_REQUIRED", DELETE_CONFIRM_MSG)
+    m.allow_writes = True
+    if m.setup_note == WRITE_NOTE:
+        m.setup_note = None
+    started = False
+    if body.resume and m.is_paused and m.setup_state == "ready":
+        require_interval(ctx.db, ctx.ws_id, m.interval_seconds)
+        m.is_paused, m.status, m.consecutive_failures = False, "pending", 0
+        m.next_check_at = datetime.now(timezone.utc)
+        started = True
+    audit(ctx.db, ctx.ws_id, ctx.user.id, "monitor.writes_allowed", "monitor", m.id,
+          f"Allowed scheduled {m.method} for {m.name}", {"method": m.method, "confirm_delete": bool(body.confirm_delete)})
+    ctx.db.commit()
+    return ok(monitor_out(ctx.db, m, _names(ctx.db, [m])),
+              "Turned on. It runs on its schedule and changes data each time." if started else "Allowed to change data on a schedule.")
+
+
+# ---------------------------------------------------------------- archived monitors
+@router.get("/monitors-archived")
+def list_archived(
+    q: str | None = Query(None, max_length=100),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    stmt = ctx.scope(select(Monitor).where(Monitor.archived_at.is_not(None)), Monitor)
+    if q:
+        like = f"%{q}%"
+        stmt = stmt.where(or_(Monitor.name.ilike(like), Monitor.url.ilike(like)))
+    rows, meta = paginate(ctx.db, stmt.order_by(Monitor.archived_at.desc()), page, page_size)
+    names = _names(ctx.db, rows)
+    return ok([monitor_out(ctx.db, m, names) for m in rows], meta=meta)
+
+
+def _get_archived(ctx: WorkspaceContext, monitor_id: str) -> Monitor:
+    m = ctx.get_or_404(Monitor, monitor_id, "Monitor")
+    if m.archived_at is None:
+        raise not_found("Archived monitor")
+    return m
+
+
+@router.post("/monitors/{monitor_id}/restore")
+def restore_monitor(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_context)):
+    """Bring an archived monitor back. It comes back paused; resume it when ready."""
+    ctx.require("manage")
+    m = _get_archived(ctx, monitor_id)
+    require_capacity(ctx.db, ctx.ws_id, "monitors")
+    if ctx.db.get(Project, m.project_id) is None:
+        raise conflict("PROJECT_GONE", "Its project no longer exists.")
+    m.archived_at = None
+    m.is_paused, m.status, m.next_check_at = True, "paused", None
+    m.consecutive_failures = 0
+    audit(ctx.db, ctx.ws_id, ctx.user.id, "monitor.restored", "monitor", m.id, f"Restored monitor {m.name}")
+    ctx.db.commit()
+    return ok(monitor_out(ctx.db, m, _names(ctx.db, [m])), "Monitor restored. It's paused: resume it to start checking.")
+
+
+@router.delete("/monitors/{monitor_id}/permanent")
+def purge_monitor(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_context)):
+    """Delete an archived monitor and all of its history for good."""
+    ctx.require("manage")
+    m = _get_archived(ctx, monitor_id)
+    name = m.name
+    ctx.db.delete(m)
+    audit(ctx.db, ctx.ws_id, ctx.user.id, "monitor.deleted", "monitor", monitor_id, f"Permanently deleted monitor {name}")
+    ctx.db.commit()
+    return ok(None, "Monitor and its history deleted permanently.")
+
+
 @router.post("/monitors/{monitor_id}/run-now")
 async def run_now(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_context)):
     ctx.require("monitor.run")
     m = _get_monitor(ctx, monitor_id)
     require_ready(m)
+    require_writes_confirmed(m)
     hit(f"run-now:{m.id}", 6, 60)
     result = await run_check(ctx.db, m.id, trigger="manual")
     if result is None:
         raise conflict("CHECK_SKIPPED", "The check could not run.")
-    return ok(result_out(result), "Check completed.")
+    return ok(result_out(result, m), "Check completed.")
 
 
 # ---------------------------------------------------------------- results & statistics
-def result_out(r: MonitorResult) -> dict:
+def result_diagnosis(r: MonitorResult, monitor: Monitor | None = None, sample: MonitorResponseSample | None = None) -> dict | None:
+    """Stored diagnosis, or one computed on the fly for older rows (best effort)."""
+    if r.diagnosis is not None or r.outcome == "up":
+        return r.diagnosis
+    try:
+        return diagnose_stored(r, monitor, sample)
+    except Exception:  # noqa: BLE001 - never fail a listing because of an old row
+        return None
+
+
+def result_out(r: MonitorResult, monitor: Monitor | None = None, sample: MonitorResponseSample | None = None) -> dict:
     return {
         "id": str(r.id),
         "checked_at": iso(r.checked_at),
@@ -796,6 +968,19 @@ def result_out(r: MonitorResult) -> dict:
         "change_severity": r.change_severity,
         "changes": r.changes,
         "region": r.region,
+        "confirmation": r.confirmation,
+        "confirmation_region": r.confirmation_region,
+        "diagnosis": result_diagnosis(r, monitor, sample),
+    }
+
+
+def _samples_for(db: Session, rows: list[MonitorResult]) -> dict:
+    ids = [r.id for r in rows if r.diagnosis is None and r.outcome != "up"]
+    if not ids:
+        return {}
+    return {
+        smp.result_id: smp
+        for smp in db.execute(select(MonitorResponseSample).where(MonitorResponseSample.result_id.in_(ids))).scalars()
     }
 
 
@@ -820,7 +1005,95 @@ def results(
     if outcome:
         stmt = stmt.where(MonitorResult.outcome == outcome)
     rows, meta = paginate(ctx.db, stmt, page, page_size)
-    return ok([result_out(r) for r in rows], meta=meta)
+    samples = _samples_for(ctx.db, rows)
+    return ok([result_out(r, m, samples.get(r.id)) for r in rows], meta=meta)
+
+
+@router.get("/monitors/{monitor_id}/results/{result_id}")
+def result_detail(monitor_id: str, result_id: str, ctx: WorkspaceContext = Depends(get_workspace_context)):
+    m = _get_monitor(ctx, monitor_id)
+    try:
+        rid = uuid.UUID(result_id)
+    except ValueError:
+        raise not_found("Result")
+    r = ctx.db.execute(
+        select(MonitorResult).where(MonitorResult.id == rid, MonitorResult.monitor_id == m.id, MonitorResult.workspace_id == ctx.ws_id)
+    ).scalar_one_or_none()
+    if r is None:
+        raise not_found("Result")
+    smp = ctx.db.execute(select(MonitorResponseSample).where(MonitorResponseSample.result_id == r.id)).scalar_one_or_none()
+    out = result_out(r, m, smp)
+    out["monitor_id"] = str(m.id)
+    return ok(out)
+
+
+LAST_FAILURE_WINDOW = timedelta(days=7)
+
+
+def failure_context(db: Session, m: Monitor) -> tuple[dict | None, dict]:
+    """-> (last_failure, current_streak) for the monitor detail page."""
+    latest = db.execute(
+        select(MonitorResult).where(MonitorResult.monitor_id == m.id).order_by(MonitorResult.checked_at.desc()).limit(1)
+    ).scalar_one_or_none()
+    last_fail = db.execute(
+        select(MonitorResult)
+        .where(MonitorResult.monitor_id == m.id, MonitorResult.outcome != "up")
+        .order_by(MonitorResult.checked_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    last_ok_at = db.execute(
+        select(func.max(MonitorResult.checked_at)).where(MonitorResult.monitor_id == m.id, MonitorResult.outcome == "up")
+    ).scalar_one_or_none()
+    streak: dict = {"state": "none", "count": 0, "since": None}
+    if latest is not None:
+        failing_now = latest.outcome != "up"
+        if failing_now:
+            # streak of non-up checks since the last up one
+            q = select(func.count(), func.min(MonitorResult.checked_at)).where(
+                MonitorResult.monitor_id == m.id, MonitorResult.outcome != "up"
+            )
+            if last_ok_at is not None:
+                q = q.where(MonitorResult.checked_at > last_ok_at)
+            n, since = db.execute(q).one()
+            streak = {"state": "failing", "count": n, "since": iso(since)}
+        else:
+            q = select(func.count(), func.min(MonitorResult.checked_at)).where(
+                MonitorResult.monitor_id == m.id, MonitorResult.outcome == "up"
+            )
+            if last_fail is not None:
+                q = q.where(MonitorResult.checked_at > last_fail.checked_at)
+            n, since = db.execute(q).one()
+            streak = {"state": "passing", "count": n, "since": iso(since)}
+    if last_fail is None:
+        return None, streak
+    failing_now = latest is not None and latest.outcome != "up"
+    if not failing_now and last_fail.checked_at < datetime.now(timezone.utc) - LAST_FAILURE_WINDOW:
+        return None, streak
+    # first failure of the streak that contains last_fail
+    prev_ok = db.execute(
+        select(func.max(MonitorResult.checked_at)).where(
+            MonitorResult.monitor_id == m.id, MonitorResult.outcome == "up", MonitorResult.checked_at < last_fail.checked_at
+        )
+    ).scalar_one_or_none()
+    q = select(func.count(), func.min(MonitorResult.checked_at)).where(
+        MonitorResult.monitor_id == m.id, MonitorResult.outcome != "up", MonitorResult.checked_at <= last_fail.checked_at
+    )
+    if prev_ok is not None:
+        q = q.where(MonitorResult.checked_at > prev_ok)
+    n, since = db.execute(q).one()
+    smp = None
+    if last_fail.diagnosis is None:
+        smp = db.execute(select(MonitorResponseSample).where(MonitorResponseSample.result_id == last_fail.id)).scalar_one_or_none()
+    return {
+        "result_id": str(last_fail.id),
+        "checked_at": iso(last_fail.checked_at),
+        "outcome": last_fail.outcome,
+        "diagnosis": result_diagnosis(last_fail, m, smp),
+        "consecutive_failures": n,
+        "failing_since": iso(since),
+        "last_success_at": iso(last_ok_at),
+        "ongoing": failing_now,
+    }, streak
 
 
 def stats_for(db: Session, where: list, start: datetime, end: datetime) -> dict:
@@ -1090,6 +1363,7 @@ def bulk(body: BulkIn, ctx: WorkspaceContext = Depends(get_workspace_context)):
     if body.action == "resume":
         for m in monitors:
             require_ready(m)
+            require_writes_confirmed(m)
             require_interval(ctx.db, ctx.ws_id, m.interval_seconds)
     now = datetime.now(timezone.utc)
     for m in monitors:

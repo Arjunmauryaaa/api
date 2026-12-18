@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, KeyRound, Mail, Rota
 import { useMemo, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { fmtInterval } from "@/lib/format";
-import { checksFrom, type CommitResult, type ImportData, type SampleResult } from "@/lib/imports";
+import { checksFrom, humanizeVar, type CommitResult, type ImportData, type RunResult, type SampleResult } from "@/lib/imports";
 import { SuccessBurst } from "@/components/motion/celebrate";
 import { toAssertion } from "@/components/app/monitoring/assertion-builder";
 import { ConfirmDialog, FormError, UpgradeNotice } from "@/components/app/ui";
@@ -17,6 +17,7 @@ import { BringStep } from "./bring";
 import { ChecksStep } from "./checks";
 import { ChooseStep } from "./choose";
 import { ConnectStep } from "./connect";
+import { CollectionRunner } from "./runner";
 import { CapacityMeter, Chip, STEPS, StepRail, credFilled, emptyCred, type FlowState } from "./shared";
 
 const initialState = (d: ImportData | null, preset?: { clientId?: string; projectId?: string }): FlowState => ({
@@ -48,8 +49,6 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [testing, setTesting] = useState(false);
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [testError, setTestError] = useState<unknown>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<unknown>(null);
   const [result, setResult] = useState<CommitResult | null>(null);
@@ -68,7 +67,7 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
   }
 
   const sel = useMemo(() => new Set(state.selected), [state.selected]);
-  const schemes = (data?.auth_schemes ?? []).filter((s) => s.applies_to.some((k) => sel.has(k)));
+  const schemes = (data?.auth_schemes ?? []).filter((s) => !s.auto && s.applies_to.some((k) => sel.has(k)));
 
   function validate(i: number): Record<string, string> {
     const e: Record<string, string> = {};
@@ -79,12 +78,7 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
       if (state.projectMode === "existing" && !state.projectId) e.project = "Choose a project, or create a new one.";
       if (state.projectMode === "new" && !state.newProjectName.trim()) e.project = "Give the new project a name.";
       if (state.baseUrl && !/^https?:\/\/\S+$/i.test(state.baseUrl.trim())) e.base_url = "Use a full address starting with http:// or https://";
-      const needed = new Set<string>();
-      for (const c of data.candidates) if (sel.has(c.key)) c.needs_values.forEach((v) => needed.add(v));
-      for (const v of data.variables) {
-        if (v.name === "baseUrl" && state.baseUrl.trim()) continue;
-        if (needed.has(v.name) && !v.auth_only && !(state.variables[v.name] ?? "").trim()) e[`var:${v.name}`] = "Needed by the selected endpoints.";
-      }
+      // values never block: unknown ones put those endpoints under "Needs details"
       for (const s of schemes) {
         const c = state.creds[s.id] ?? emptyCred();
         if (c.mode === "have" && !s.value_found && !credFilled(c, s.type)) e[`cred:${s.id}`] = "Enter it, or choose “Ask a developer”.";
@@ -128,27 +122,50 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
   };
   const varPayload = () => Object.fromEntries(Object.entries(state.variables).filter(([, v]) => v.trim() !== ""));
 
-  async function runTests() {
-    if (!data) return;
-    setTesting(true);
-    setTestError(null);
-    const keys = [...state.selected];
-    setProgress({ done: 0, total: keys.length });
+  const runInput = () => ({
+    keys: [...state.selected],
+    variables: varPayload(),
+    base_url: state.baseUrl.trim() || null,
+    credentials: credPayload(),
+  });
+
+  function absorbRun(results: RunResult[]) {
     const fresh: Record<string, SampleResult> = {};
+    for (const r of results) {
+      const st: SampleResult["state"] =
+        r.outcome === "passed"
+          ? "ok"
+          : r.status_code != null
+            ? "http_error"
+            : r.outcome === "skipped"
+              ? /sign-in/i.test(r.message ?? "")
+                ? "needs_credentials"
+                : "needs_values"
+              : r.message?.startsWith("Blocked")
+                ? "blocked"
+                : "error";
+      fresh[r.key] = {
+        key: r.key,
+        method: r.method,
+        url: r.url,
+        state: st,
+        message: r.message,
+        status_code: r.status_code,
+        latency_ms: r.latency_ms,
+        body_preview: r.body_preview ?? null,
+        suggestions: r.suggestions ?? [],
+      };
+    }
+    setState((s) => ({ ...s, samples: { ...s.samples, ...fresh }, edits: Object.fromEntries(Object.entries(s.edits).filter(([k]) => !(k in fresh))) }));
+  }
+
+  async function refreshData() {
+    if (!data) return;
     try {
-      for (let i = 0; i < keys.length; i += 10) {
-        const batch = keys.slice(i, i + 10);
-        const r = await api<{ results: SampleResult[] }>(`/imports/${data.import_id}/sample`, {
-          body: { keys: batch, variables: varPayload(), base_url: state.baseUrl.trim() || null, credentials: credPayload() },
-        });
-        for (const x of r.data.results) fresh[x.key] = x;
-        setState((s) => ({ ...s, samples: { ...s.samples, ...fresh }, edits: Object.fromEntries(Object.entries(s.edits).filter(([k]) => !(k in fresh))) }));
-        setProgress({ done: Math.min(i + 10, keys.length), total: keys.length });
-      }
-    } catch (e) {
-      setTestError(e);
-    } finally {
-      setTesting(false);
+      const r = await api<ImportData>(`/imports/${data.import_id}`);
+      setData(r.data);
+    } catch {
+      /* keep what we have */
     }
   }
 
@@ -254,7 +271,23 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
               {current.id === "choose" && data && <ChooseStep data={data} selected={state.selected} onChange={(k) => set({ selected: k })} />}
               {current.id === "connect" && data && <ConnectStep data={data} state={state} set={set} errors={errors} />}
               {current.id === "checks" && data && (
-                <ChecksStep data={data} state={state} set={set} testing={testing} progress={progress} onTest={runTests} testError={testError} />
+                <ChecksStep
+                  data={data}
+                  state={state}
+                  set={set}
+                  testing={testing}
+                  runner={
+                    <CollectionRunner
+                      importId={data.import_id}
+                      input={runInput}
+                      initial={data.run}
+                      onResults={absorbRun}
+                      onFinished={refreshData}
+                      onMonitor={() => go(STEPS.findIndex((x) => x.id === "review"))}
+                      onRunningChange={setTesting}
+                    />
+                  }
+                />
               )}
               {current.id === "review" && data && <Review data={data} state={state} />}
             </motion.div>
@@ -311,18 +344,20 @@ function Review({ data, state }: { data: ImportData; state: FlowState }) {
   const sel = new Set(state.selected);
   const cands = data.candidates.filter((c) => sel.has(c.key));
   const askSchemes = new Set(data.auth_schemes.filter((s) => state.creds[s.id]?.mode === "ask").map((s) => s.id));
-  const needCreds = cands.filter((c) => c.auth_scheme_id && askSchemes.has(c.auth_scheme_id)).length;
+  const typed = new Set(Object.entries(state.variables).filter(([, v]) => v.trim()).map(([k]) => k));
+  const missingFor = (c: (typeof cands)[number]) => c.needs_values.filter((v) => !typed.has(v) && !(v === "baseUrl" && state.baseUrl.trim()));
+  const needCreds = cands.filter((c) => (c.auth_scheme_id && askSchemes.has(c.auth_scheme_id)) || missingFor(c).length > 0).length;
   const blocked = cands.filter((c) => state.samples[c.key]?.state === "blocked");
   const over = Math.max(0, cands.length - data.plan.remaining);
   const toCreate = cands.length - over;
   const tiles = [
     { label: "To create", value: toCreate, tone: "text-ink" },
-    { label: "Waiting for a developer", value: needCreds, tone: "text-info" },
+    { label: "Needs details later", value: needCreds, tone: "text-info" },
     { label: "Likely skipped", value: blocked.length + over, tone: blocked.length + over ? "text-[#a86513]" : "text-ink" },
   ];
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-3">
         {tiles.map((t) => (
           <div key={t.label} className="rounded-[11px] border border-line bg-bg/50 px-3 py-3">
             <p className="text-[11.5px] font-medium text-muted">{t.label}</p>
@@ -361,16 +396,18 @@ function Review({ data, state }: { data: ImportData; state: FlowState }) {
       )}
       <ul className="max-h-72 divide-y divide-line/80 overflow-auto rounded-[10px] border border-line">
         {cands.map((c) => (
-          <li key={c.key} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+          <li key={c.key} className="flex min-w-0 items-center gap-3 px-3 py-2 text-[13px]">
             <span className="w-12 shrink-0">
               <MethodTag method={c.method} />
             </span>
             <span className="min-w-0 flex-1 truncate text-ink">{c.name}</span>
-            {c.auth_scheme_id && askSchemes.has(c.auth_scheme_id) && (
+            {c.auth_scheme_id && askSchemes.has(c.auth_scheme_id) ? (
               <Chip tone="info">
                 <KeyRound className="size-3" aria-hidden /> Needs credentials
               </Chip>
-            )}
+            ) : missingFor(c).length > 0 ? (
+              <Chip tone="info">Needs {missingFor(c).map(humanizeVar).slice(0, 2).join(", ")}</Chip>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -409,14 +446,16 @@ function ResultView({ result, askTo, askNote, onAgain }: { result: CommitResult;
           <h3 className="mb-2 text-[13.5px] font-semibold text-ink">Created</h3>
           <ul className="divide-y divide-line/80 rounded-[10px] border border-line">
             {result.created.map((m) => {
-              const waiting = result.needs_credentials.some((x) => x.monitor_id === m.monitor_id);
+              const w = result.needs_credentials.find((x) => x.monitor_id === m.monitor_id);
+              const waiting = !!w;
               return (
                 <li key={m.monitor_id} className="flex items-center gap-2 px-3 py-2 text-[13px]">
                   {waiting ? <KeyRound className="size-4 text-info" aria-hidden /> : <CheckCircle2 className="size-4 text-ok" aria-hidden />}
                   <Link href={`/app/monitors/${m.monitor_id}`} className="min-w-0 flex-1 truncate font-medium text-ink hover:text-accent">
                     {m.name}
                   </Link>
-                  {waiting && <Chip tone="info">Needs credentials</Chip>}
+                  {w && <Chip tone="info">{w.setup_state === "needs_input" ? "Needs details" : "Needs credentials"}</Chip>}
+                  {!w && m.signs_in_with && <Chip tone="ok">Signs in first</Chip>}
                   <ArrowUpRight className="size-3.5 text-muted" aria-hidden />
                 </li>
               );
@@ -427,9 +466,19 @@ function ResultView({ result, askTo, askNote, onAgain }: { result: CommitResult;
       {result.needs_credentials.length > 0 && (
         <section className="rounded-[12px] border border-accent/30 bg-accent-soft/40 p-4">
           <h3 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-            <KeyRound className="size-4 text-accent" aria-hidden /> {result.needs_credentials.length} waiting for sign-in details
+            <KeyRound className="size-4 text-accent" aria-hidden /> {result.needs_credentials.length} waiting for a few details
           </h3>
-          <p className="mt-1 text-[12.5px] text-muted">They’re paused and won’t run until a developer adds the credentials. Then they start on their own.</p>
+          <p className="mt-1 text-[12.5px] text-muted">
+            They’re paused under “Needs details” and won’t run until someone adds{" "}
+            {[
+              result.needs_credentials.some((x) => x.scheme_id) && "the sign-in details",
+              result.needs_credentials.some((x) => x.missing_values?.length) &&
+                [...new Set(result.needs_credentials.flatMap((x) => x.missing_values ?? []))].slice(0, 3).map(humanizeVar).join(", "),
+            ]
+              .filter(Boolean)
+              .join(" and ")}
+            . Then they start on their own.
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {sent ? (
               <p className="flex items-center gap-1.5 text-[13px] font-medium text-ok" role="status">
@@ -441,7 +490,7 @@ function ResultView({ result, askTo, askNote, onAgain }: { result: CommitResult;
               </Button>
             ) : null}
             <ButtonLink variant="secondary" href={`/app/monitors/credentials?ids=${result.needs_credentials.map((x) => x.monitor_id).join(",")}`}>
-              Add them myself
+              Finish them myself
             </ButtonLink>
           </div>
         </section>
@@ -467,7 +516,7 @@ function ResultView({ result, askTo, askNote, onAgain }: { result: CommitResult;
       <ConfirmDialog
         open={confirm}
         onClose={() => setConfirm(false)}
-        title="Ask for sign-in details?"
+        title="Ask a teammate to finish setup?"
         description={`We’ll email a secure link for ${result.needs_credentials.length} monitor(s). The email never contains passwords or keys.`}
         confirmLabel="Send request"
         onConfirm={async () => {

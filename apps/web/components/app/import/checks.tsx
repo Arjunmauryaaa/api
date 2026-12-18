@@ -1,7 +1,7 @@
 "use client";
-/** Step 4: presets, real test requests in batches, per-endpoint plain-English checks, schedule and alerts. */
+/** Step 4: presets, "Run collection" test run, per-endpoint plain-English checks, schedule and alerts. */
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Bell, CheckCircle2, ChevronDown, CircleDashed, Clock, KeyRound, Loader2, Send, ShieldAlert, Wrench, XCircle } from "lucide-react";
+import { Bell, CheckCircle2, ChevronDown, CircleDashed, Clock, KeyRound, Loader2, ShieldAlert, Wrench, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -10,8 +10,6 @@ import { presetIds, type Candidate, type ImportData, type Preset, type SampleRes
 import type { Channel } from "@/lib/types";
 import { AssertionBuilder } from "@/components/app/monitoring/assertion-builder";
 import { INTERVAL_OPTIONS } from "@/components/app/monitoring/common";
-import { FormError } from "@/components/app/ui";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { MethodTag } from "@/components/ui/status";
 import { ChoiceCard, Chip, Readable, type FlowState, type RowEdit } from "./shared";
@@ -27,26 +25,21 @@ export function ChecksStep({
   state,
   set,
   testing,
-  progress,
-  onTest,
-  testError,
+  runner,
 }: {
   data: ImportData;
   state: FlowState;
   set: (p: Partial<FlowState>) => void;
   testing: boolean;
-  progress: { done: number; total: number };
-  onTest: () => void;
-  testError: unknown;
+  runner: React.ReactNode;
 }) {
   const channels = useApi<Channel[]>("/notification-channels");
   const selected = data.candidates.filter((c) => state.selected.includes(c.key));
   const minInt = data.plan.min_interval_seconds;
   const tested = Object.keys(state.samples).filter((k) => state.selected.includes(k)).length;
-  const reduce = useReducedMotion();
 
   return (
-    <div className="flex flex-col gap-7">
+    <div className="flex min-w-0 flex-col gap-7">
       <section aria-labelledby="preset-h" className="flex flex-col gap-3">
         <h3 id="preset-h" className="text-[14px] font-semibold text-ink">
           How careful should the checks be?
@@ -74,36 +67,11 @@ export function ChecksStep({
         )}
       </section>
 
-      <section aria-labelledby="test-h" className="flex flex-col gap-3">
-        <div className="flex flex-col gap-3 rounded-[12px] border border-line bg-bg/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 id="test-h" className="text-[14px] font-semibold text-ink">
-              Test with real requests
-            </h3>
-            <p className="mt-0.5 text-[12.5px] text-muted">
-              We call each selected endpoint once (safely, from our servers) and suggest checks based on what it really returns.
-            </p>
-          </div>
-          <Button onClick={onTest} loading={testing} disabled={!selected.length}>
-            <Send className="size-3.5" /> {tested ? "Test again" : "Test with real requests"}
-          </Button>
-        </div>
-        {(testing || tested > 0) && (
-          <div aria-live="polite">
-            <div className="mb-1 flex justify-between text-[12px] text-muted">
-              <span>{testing ? `Testing ${progress.done} of ${progress.total}…` : `Tested ${tested} of ${selected.length}`}</span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-line/70">
-              <motion.div
-                className="h-full rounded-full bg-gradient-to-r from-accent to-teal"
-                initial={false}
-                animate={{ width: `${(testing ? progress.done / Math.max(progress.total, 1) : tested / Math.max(selected.length, 1)) * 100}%` }}
-                transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 140, damping: 24 }}
-              />
-            </div>
-          </div>
-        )}
-        {testError != null && <FormError error={testError} />}
+      <section aria-labelledby="test-h" className="flex min-w-0 flex-col gap-3">
+        {runner}
+        <h3 id="test-h" className="mt-1 text-[14px] font-semibold text-ink">
+          Checks for each endpoint {tested > 0 && <span className="font-normal text-muted">· based on the test run</span>}
+        </h3>
         <ul className="flex flex-col gap-2">
           {selected.map((c, i) => (
             <EndpointRow key={c.key} c={c} index={i} sample={state.samples[c.key]} testing={testing} preset={state.preset} edit={state.edits[c.key]} onEdit={(e) => set({ edits: { ...state.edits, [c.key]: e } })} />
@@ -174,6 +142,7 @@ function StateIcon({ s, testing }: { s?: SampleResult; testing: boolean }) {
   if (s.state === "ok") return <CheckCircle2 className="size-4 text-ok" aria-label="Answered" />;
   if (s.state === "needs_credentials") return <KeyRound className="size-4 text-info" aria-label="Waiting for sign-in" />;
   if (s.state === "blocked") return <ShieldAlert className="size-4 text-bad" aria-label="Blocked" />;
+  if (s.state === "needs_values") return <CircleDashed className="size-4 text-info" aria-label="Waiting for a value" />;
   return <XCircle className="size-4 text-bad" aria-label="Problem" />;
 }
 

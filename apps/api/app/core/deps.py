@@ -45,8 +45,11 @@ def get_optional_user(request: Request, db: Session = Depends(get_db)) -> User |
     now = datetime.now(timezone.utc)
     if not sess or sess.user_id != uid or sess.revoked_at is not None or sess.expires_at < now:
         return None
+    user = db.get(User, uid)
+    if user is None or user.deleted_at is not None:
+        return None
     request.state.session_id = sid
-    return db.get(User, uid)
+    return user
 
 
 def get_current_user_unverified(user: User | None = Depends(get_optional_user)) -> User:
@@ -146,6 +149,6 @@ def get_workspace_context(
         # Same response whether the workspace exists or not: no tenant enumeration.
         raise not_found("Workspace")
     ws = db.get(Workspace, wid)
-    if ws is None:
+    if ws is None or ws.deleted_at is not None:
         raise not_found("Workspace")
     return WorkspaceContext(user=user, workspace=ws, member=member, db=db)

@@ -124,7 +124,7 @@ export const STEPS = [
   { id: "bring", title: "Bring your APIs", description: "Upload a file, paste text or use a link. We work out the format for you." },
   { id: "choose", title: "Choose endpoints", description: "Tick the endpoints you want Pulseboard to keep an eye on." },
   { id: "connect", title: "Connect", description: "Where these belong, which address to call, and how they sign in." },
-  { id: "checks", title: "Checks", description: "What “healthy” means. Start from a preset, then test with real requests." },
+  { id: "checks", title: "Test & checks", description: "Run the collection once to see it working, then choose what “healthy” means." },
   { id: "review", title: "Review & create", description: "One last look before monitoring starts." },
 ] as const;
 

@@ -22,13 +22,17 @@ from app.models import (
     NotificationDelivery,
     Project,
 )
+from app.services.diagnosis import fmt_time, summary, without_evidence
+from app.services.chat_channels import CHAT_KINDS
+from app.services.chat_channels import send as send_chat
 from app.services.http_probe import ProbeRequest, probe
 from app.services.mailer import send_email, simple_html
 
 log = logging.getLogger("app.notifications")
 
 WEBHOOK_VERSION = "2026-12-01"
-EVENTS = ("incident.opened", "incident.resolved", "incident.updated")
+# incident.reminder: repeat alert while an incident stays open and nobody pressed "I'm on it" (see services/reminders.py)
+EVENTS = ("incident.opened", "incident.resolved", "incident.updated", "incident.reminder")
 MAX_ATTEMPTS = 6
 SIGNATURE_HEADER = "X-Pulseboard-Signature"
 
@@ -59,6 +63,10 @@ def build_payload(db: Session, incident: Incident, event: str) -> dict[str, Any]
         "duration_seconds": incident.duration_seconds,
         "timestamp": _utc().isoformat(),
         "url": f"{get_settings().public_web_url}/app/incidents/{incident.id}",
+        # exact failure diagnosis (no response evidence: headers / body stay in the app)
+        "diagnosis": without_evidence(incident.latest_cause or incident.root_cause),
+        "root_cause": summary(incident.root_cause),
+        "failing_since": incident.started_at.isoformat(),
     }
 
 
@@ -123,32 +131,71 @@ def enqueue_test(db: Session, channel: NotificationChannel) -> NotificationDeliv
 
 
 # ---------------------------------------------------------------- delivery
+def _parse_iso(v: str | None) -> datetime | None:
+    if not v:
+        return None
+    try:
+        return datetime.fromisoformat(v)
+    except ValueError:
+        return None
+
+
+def _fmt_minutes(seconds: int | float | None) -> str:
+    mins = max(1, round((seconds or 0) / 60))
+    if mins < 90:
+        return f"{mins} min"
+    return f"{mins / 60:.1f} h"
+
+
 def _email_content(payload: dict[str, Any]) -> tuple[str, str, str]:
     event = payload["event"]
     name = payload.get("monitor_name") or "Monitor"
     client = payload.get("client_name") or ""
+    who = f" ({client})" if client else ""
+    diag = payload.get("diagnosis") or None
+    seen = fmt_time(_parse_iso(payload.get("timestamp")))
+    since = fmt_time(_parse_iso(payload.get("failing_since") or payload.get("started_at")))
     if event == "incident.opened":
-        subject = f"[Down] {name}{f' ({client})' if client else ''}"
-        lines = [
-            f"{name} is failing and an incident has been opened.",
-            f"Reason: {payload.get('reason') or 'unknown'}",
-            f"Client: {client} · Project: {payload.get('project_name') or ''}",
-            f"Started: {payload.get('started_at')}",
+        if diag:
+            subject = f"[Down] {name}{who}: {diag['headline']}"
+            lines = [diag["headline"], diag.get("explanation") or ""]
+            if diag.get("suggestions"):
+                lines.append("What you can do:")
+                lines += [f"• {x}" for x in diag["suggestions"]]
+            if payload.get("reason"):
+                lines.append(f"Technical detail: {payload['reason']}")
+        else:
+            subject = f"[Down] {name}{who}"
+            lines = [f"{name} is failing and an incident has been opened.", f"Reason: {payload.get('reason') or 'unknown'}"]
+        lines += [
+            f"Seen at {seen} · failing since {since}",
+            f"Client: {client} · Project: {payload.get('project_name') or ''} · Monitor: {name}",
         ]
-        title = "Incident opened"
+        title = f"{name} is down"
     elif event == "incident.resolved":
-        subject = f"[Recovered] {name}{f' ({client})' if client else ''}"
-        mins = round((payload.get("duration_seconds") or 0) / 60, 1)
-        lines = [f"{name} has recovered.", f"Total downtime: {mins} minutes.", f"Resolved: {payload.get('resolved_at')}"]
-        title = "Incident resolved"
+        subject = f"[Recovered] {name}{who}"
+        took = _fmt_minutes(payload.get("duration_seconds"))
+        first = f"{name} has recovered after {took}."
+        if diag:
+            first += f" It was failing because: {diag['headline']}"
+        lines = [first, f"Failing since {since} · recovered {fmt_time(_parse_iso(payload.get('resolved_at')))}"]
+        title = f"{name} recovered"
+    elif event == "incident.reminder":
+        mins = _fmt_minutes(payload.get("open_seconds"))
+        subject = f"[Still down] {name}{who}"
+        lines = [f"{name} has been failing for {mins} and nobody has said they're on it yet.",
+                 (diag or {}).get("headline") or "",
+                 "Open the incident and press “I'm on it” to stop these reminders."]
+        title = f"{name} is still down"
     elif event == "test":
         subject = "Test notification"
         lines = [payload["message"]]
         title = "Test notification"
     else:
         subject = f"[Update] {name}"
-        lines = [f"Incident update: {payload.get('reason') or ''}"]
+        lines = [f"Incident update: {(diag or {}).get('headline') or payload.get('reason') or ''}"]
         title = "Incident update"
+    lines = [x for x in lines if x]
     text = "\n".join(lines) + (f"\n\nView: {payload['url']}" if payload.get("url") else "")
     html = simple_html(title, lines, ("View incident", payload["url"]) if payload.get("url") else None)
     return subject, text, html
@@ -190,6 +237,8 @@ async def deliver(db: Session, delivery: NotificationDelivery) -> None:
                 raise RuntimeError(res.error_message or "Webhook request failed")
             if not (200 <= (res.status_code or 0) < 300):
                 raise RuntimeError(f"Webhook endpoint returned HTTP {res.status_code}")
+        elif ch.kind in CHAT_KINDS:
+            delivery.response_code = await send_chat(ch.kind, ch.config, ch.secret_encrypted, delivery.payload)
         else:
             raise RuntimeError(f"Unsupported channel kind {ch.kind}")
         delivery.status = "sent"

@@ -32,6 +32,9 @@ import { SITE } from "@/lib/site";
 import { useSession } from "./session";
 import { CommandPalette } from "./command-palette";
 import { PageTransition } from "@/components/motion/page-transition";
+import { ViewModeProvider, ViewModeSwitch, useViewMode } from "./view-mode";
+import { SimpleSideNav } from "./simple/nav";
+import { WelcomeTour } from "./simple/tour";
 
 const NAV = [
   { href: "/app/overview", label: "Overview", icon: LayoutDashboard },
@@ -71,6 +74,12 @@ export function Logo({ dark }: { dark?: boolean }) {
 }
 
 function SideNav({ onNavigate, variant = "desktop" }: { onNavigate?: () => void; variant?: "desktop" | "mobile" }) {
+  const { mode } = useViewMode();
+  if (mode === "simple") return <SimpleSideNav onNavigate={onNavigate} variant={variant} />;
+  return <DetailedSideNav onNavigate={onNavigate} variant={variant} />;
+}
+
+function DetailedSideNav({ onNavigate, variant = "desktop" }: { onNavigate?: () => void; variant?: "desktop" | "mobile" }) {
   const pathname = usePathname();
   const reduce = useReducedMotion();
   return (
@@ -141,7 +150,7 @@ function WorkspaceSwitcher() {
         className="surface-elevated flex h-9 items-center gap-2 rounded-[9px] border border-line pl-1.5 pr-2 text-left transition-all hover:-translate-y-px hover:border-line-strong hover:shadow-[var(--shadow-lift)]"
       >
         <span className="grid size-6 place-items-center rounded-[6px] bg-gradient-to-br from-accent to-[#6f8cff] text-[11px] font-semibold text-white shadow-[0_2px_6px_-1px_rgb(56_89_214/0.6)]">{initials}</span>
-        <span className="max-w-[160px] truncate text-[13px] font-medium text-ink">{workspace.name}</span>
+        <span className="hidden max-w-[160px] truncate text-[13px] font-medium text-ink sm:block">{workspace.name}</span>
         <span className="hidden sm:inline rounded bg-bg px-1.5 text-[11px] font-medium text-muted">{workspace.plan_name}</span>
         <ChevronsUpDown className="size-3.5 text-muted" aria-hidden />
       </button>
@@ -246,6 +255,17 @@ function UserMenu() {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const { user } = useSession();
+  return (
+    <ViewModeProvider userId={user.id}>
+      <AppShellInner>{children}</AppShellInner>
+      <WelcomeTour userId={user.id} />
+    </ViewModeProvider>
+  );
+}
+
+function AppShellInner({ children }: { children: React.ReactNode }) {
+  const { mode } = useViewMode();
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
   const reduce = useReducedMotion();
@@ -306,18 +326,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </AnimatePresence>
 
       <div className="relative flex min-w-0 flex-1 flex-col">
-        <header className="glass-bar sticky top-0 z-40 flex h-16 items-center gap-3 px-4 sm:px-6">
+        <header className="glass-bar sticky top-0 z-40 flex h-16 items-center gap-2 px-3 sm:gap-3 sm:px-6">
           <button onClick={() => setDrawer(true)} className="rounded-md p-1.5 text-muted hover:bg-surface hover:text-ink lg:hidden" aria-label="Open navigation">
             <Menu className="size-5" />
           </button>
           <WorkspaceSwitcher />
+          <ViewModeSwitch className="ml-auto sm:ml-2" data-tour="view-switch" />
           <button
             onClick={() => setPalette(true)}
-            className="group surface-elevated ml-auto flex h-9 w-9 items-center gap-2 rounded-[9px] border border-line px-2.5 text-[13px] text-muted transition-all hover:-translate-y-px hover:border-[#c9d3f5] hover:shadow-[0_0_0_3px_rgb(56_89_214/0.08),var(--shadow-lift)] sm:w-72"
+            className="group surface-elevated flex h-9 w-9 shrink-0 items-center sm:ml-auto gap-2 rounded-[9px] border border-line px-2.5 text-[13px] text-muted transition-all hover:-translate-y-px hover:border-[#c9d3f5] hover:shadow-[0_0_0_3px_rgb(56_89_214/0.08),var(--shadow-lift)] sm:w-56 xl:w-72"
             aria-label="Search (Ctrl+K)"
           >
             <Search className="size-4 shrink-0 transition-colors group-hover:text-accent" aria-hidden />
-            <span className="hidden flex-1 text-left sm:inline">Search clients, monitors…</span>
+            <span className="hidden flex-1 text-left sm:inline">{mode === "simple" ? "Search clients, APIs…" : "Search clients, monitors…"}</span>
             <kbd className="hidden rounded-[5px] border border-line bg-bg px-1.5 font-mono text-[11px] shadow-[inset_0_-1px_0_rgb(23_26_34/0.08)] sm:inline">Ctrl K</kbd>
           </button>
           <Link href="/docs" target="_blank" className="hidden rounded-md p-1.5 text-muted hover:bg-surface hover:text-ink sm:block" aria-label="Help and documentation">

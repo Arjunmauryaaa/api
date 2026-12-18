@@ -65,6 +65,14 @@ export default function Page() {
             body: "Contract change detection flags removed fields and type changes, useful when a third party or another team owns the API.",
           },
           {
+            title: "Import every client's APIs at once",
+            body: "Bring the Postman collections, OpenAPI files, cURL commands or HAR files you already have. Each request becomes a monitored API under the right client.",
+          },
+          {
+            title: "Account managers can read it too",
+            body: "Every failure is explained in plain English with whose side it is on, so the person talking to the client does not need a developer to translate.",
+          },
+          {
             title: "Reports you can send with the invoice",
             body: "Share a read-only reliability report per client and period: uptime, incidents and response times in plain language.",
           },

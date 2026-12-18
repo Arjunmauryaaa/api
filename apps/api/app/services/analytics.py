@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.services.diagnosis import client_headline
 from app.core.exceptions import bad_request
 from app.services import rollups as ru
 from app.services.rollups import hour_floor
@@ -752,6 +753,7 @@ def incident_rows(db: Session, scope: Scope, start: datetime, end: datetime, lim
     w, p = scope.sql("i")
     sql = f"""
 SELECT i.id, i.title, i.status, i.severity, i.cause, i.started_at, i.acknowledged_at, i.resolved_at,
+  i.root_cause->>'headline' AS cause_headline, i.root_cause->>'code' AS cause_code,
   i.monitor_id, i.client_id, i.project_id, m.name AS monitor_name, c.name AS client_name,
   extract(epoch FROM COALESCE(i.resolved_at, now()) - i.started_at) AS dur
 FROM incidents i JOIN monitors m ON m.id = i.monitor_id JOIN clients c ON c.id = i.client_id
@@ -776,6 +778,8 @@ def incident_out(r: dict[str, Any]) -> dict[str, Any]:
         "resolved_at": iso(r["resolved_at"]),
         "duration_seconds": int(r["dur"]) if r["dur"] is not None else None,
         "ongoing": r["resolved_at"] is None,
+        "cause_headline": r.get("cause_headline"),
+        "cause_code": r.get("cause_code"),
     }
 
 
@@ -897,11 +901,15 @@ def sla_block(db: Session, scope: Scope, win: Window, target: float, achieved: f
         per.append({"monitor_id": str(mid), "monitor_name": names.get(mid), **s,
                     "met": s["downtime_seconds"] <= allowed})
     per.sort(key=lambda x: -x["downtime_seconds"])
-    actual = int(round(sum(x["downtime_seconds"] for x in per) / len(per))) if per else 0
+    # One source of truth (audit A-04): the downtime spans of the WORST API drive everything below:
+    # downtime used, error budget, achieved % and met / missed. They can never contradict each other.
+    actual = per[0]["downtime_seconds"] if per else 0
+    time_pct = round(100 * (1 - actual / window_s), 3) if per and window_s else None
     return {
         "target_pct": target,
-        "achieved_pct": achieved,
-        "met": (achieved >= target) if achieved is not None else None,
+        "achieved_pct": time_pct,
+        "check_uptime_pct": achieved,
+        "met": (actual <= allowed) if per else None,
         "window_seconds": window_s,
         "allowed_downtime_seconds": allowed,
         "actual_downtime_seconds": actual if per else None,
@@ -912,10 +920,11 @@ def sla_block(db: Session, scope: Scope, win: Window, target: float, achieved: f
         "monitors_total": len(per),
         "per_monitor": per,
         "method": (
-            "achieved_pct is check-based uptime ((up + degraded) / all checks). Downtime is estimated per monitor "
-            "from spans of consecutive failed checks: each failed check counts as one check interval of downtime, and "
-            "a gap longer than 1.5 intervals starts a new span. actual_downtime_seconds is the mean across monitors "
-            "with checks in the window; allowed_downtime_seconds = window length x (1 - target/100)."
+            "Downtime is estimated per monitor from spans of consecutive failed checks: each failed check counts as one "
+            "check interval of downtime, and a gap longer than 1.5 intervals starts a new span. actual_downtime_seconds is "
+            "the downtime of the worst monitor (the SLA is met only when every API is within budget); achieved_pct = "
+            "100 x (1 - actual / window); met = actual <= allowed; allowed_downtime_seconds = window x (1 - target/100). "
+            "check_uptime_pct is the separate check-based uptime ((up + degraded) / all checks)."
         ),
     }
 
@@ -1480,6 +1489,8 @@ FROM monitor_results r WHERE {w} AND r.checked_at >= :start AND r.checked_at <= 
             "title": r["title"], "monitor": r["monitor_name"], "cause": (r["cause"] or "").replace("_", " "),
             "severity": r["severity"], "status": r["status"], "started_at": iso(r["started_at"]),
             "resolved_at": iso(r["resolved_at"]), "duration_seconds": int(r["dur"]) if r["dur"] is not None else None,
+            # client-safe diagnosis: headline + code only (never evidence, headers, bodies or IPs)
+            "headline": client_headline(r.get("cause_headline")), "code": r.get("cause_code"),
         } for r in incidents],
         "mttr_seconds": int(sum(float(r["dur"]) for r in resolved) / len(resolved)) if resolved else None,
         "breaking_changes": brk_cur,

@@ -95,9 +95,10 @@ export type MonitorSummary = {
   last_error: string | null;
   consecutive_failures: number;
   created_at: string;
-  setup_state?: "ready" | "needs_credentials";
+  setup_state?: "ready" | "needs_credentials" | "needs_input";
   setup_note?: string | null;
-  setup_auth?: { label?: string | null; scheme_key?: string | null; type?: string | null; header_name?: string | null; requested_to?: string[]; requested_at?: string | null } | null;
+  setup_auth?: { label?: string | null; scheme_key?: string | null; type?: string | null; header_name?: string | null; requested_to?: string[]; requested_at?: string | null; needs_values?: string[] } | null;
+  setup_step?: { name: string; method: string; url: string | null; extract: { var: string; source: string; path: string | null; header: string | null }[] } | null;
 };
 
 export type MonitorDetail = MonitorSummary & {
@@ -142,6 +143,7 @@ export type CheckResult = {
   change_severity: string | null;
   changes: Change[];
   region: string;
+  diagnosis?: Diagnosis | null;
 };
 
 export type SeriesPoint = {
@@ -189,7 +191,7 @@ export type Incident = {
   last_failure_reason: string | null;
   failed_rules: Failure[];
   resolution_note: string | null;
-  timeline?: { type: "event" | "comment" | "notification"; kind: string; message: string; actor: string | null; at: string }[];
+  timeline?: { type: "event" | "comment" | "notification"; kind: string; message: string; actor: string | null; at: string; cause?: { code?: string; headline?: string; phase?: string; who?: string; status_code?: number } | null }[];
 };
 
 export type Channel = {
@@ -522,3 +524,59 @@ export type ReportDeep = {
   mttr_seconds?: number | null;
   breaking_changes?: number;
 };
+
+/* ---------------------------------------------------------------- Failure diagnosis (additive)
+ * Plain-English explanation of a failed or degraded check, produced by the backend. Every key is
+ * optional: render defensively and fall back to lib/plain.ts when it is absent. */
+export type DiagnosisPhase = "setup" | "dns" | "connect" | "tls" | "request" | "response" | "validation";
+export type DiagnosisWho = "api_provider" | "your_settings" | "network" | "unknown";
+export type Diagnosis = {
+  code?: string;
+  headline?: string;
+  explanation?: string;
+  phase?: DiagnosisPhase;
+  who?: DiagnosisWho;
+  suggestions?: string[];
+  details?: {
+    host?: string | null;
+    status_code?: number | null;
+    status_text?: string | null;
+    api_error_message?: string | null;
+    retry_after?: string | number | null;
+    cert?: { not_after?: string | null; days_left?: number | null } | null;
+    failed_checks?: { label?: string; expected?: unknown; actual?: unknown; path?: string | null }[];
+    changes?: { kind?: string; path?: string; from?: unknown; to?: unknown }[];
+    setup_step?: { name?: string; status_code?: number | null; reason?: string | null } | null;
+    elapsed_ms?: number | null;
+    timeout_ms?: number | null;
+    latency_ms?: number | null;
+    latency_limit_ms?: number | null;
+    json_error?: Record<string, unknown> | null;
+    /* facts used by the Detailed view (additive) */
+    ip?: string | null;
+    port?: number | null;
+    scheme?: "http" | "https" | string | null;
+    method?: string | null;
+    url_path?: string | null;
+    www_authenticate?: string | null;
+    redirects?: { status?: number | null; location?: string | null }[];
+    schema_errors?: { path?: string; message?: string }[];
+  } | null;
+  evidence?: { status_code?: number | null; response_headers?: Record<string, string> | null; body_excerpt?: string | null; body_truncated?: boolean } | null;
+};
+/** Fuller certificate facts (subject / issuer / hostname match) carried in `details.cert`. */
+export type DiagnosisCert = { subject?: string | null; issuer?: string | null; not_after?: string | null; days_left?: number | null; hostname_match?: boolean | null };
+export type LastFailure = {
+  checked_at?: string | null;
+  diagnosis?: Diagnosis | null;
+  consecutive_failures?: number | null;
+  failing_since?: string | null;
+  last_success_at?: string | null;
+  result_id?: string | null;
+  outcome?: "up" | "degraded" | "down" | null;
+  ongoing?: boolean | null;
+};
+/** Optional diagnosis-bearing fields; merged into the base shapes where the backend provides them. */
+export type WithDiagnosis = { diagnosis?: Diagnosis | null };
+export type MonitorFailureInfo = { last_failure?: LastFailure | null; current_streak?: { kind?: string; state?: "failing" | "passing" | "none"; count?: number; since?: string | null } | number | null };
+export type IncidentCauseInfo = { root_cause?: Diagnosis | null; latest_cause?: Diagnosis | null };

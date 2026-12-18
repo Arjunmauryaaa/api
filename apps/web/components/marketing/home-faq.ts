@@ -13,6 +13,14 @@ export const HOME_FAQ: { q: string; a: string }[] = [
     a: "Yes. That is the main reason the product exists. A workspace contains clients, each client contains projects, and each project contains monitors. Alerts, history and reports stay separated per client. How many clients and monitors you can add depends on your plan.",
   },
   {
+    q: "How is this different from a basic uptime monitor?",
+    a: "An uptime monitor tells you an address stopped answering. This product is organised around clients and their apps, imports your existing Postman, OpenAPI, cURL or HAR files, checks that the answer is correct and not just present, and explains each failure in plain English with whose side it is on and what to try first.",
+  },
+  {
+    q: "Can non-developers use it?",
+    a: "Yes. The default Simple view uses everyday words: an API is Working, Slow or Not working, and every problem comes with a short explanation. Project managers, business analysts and account managers can follow what is happening without reading status codes. Developers can switch to the Detailed view at any time.",
+  },
+  {
     q: "Do I need to install anything?",
     a: "No. Checks run from our servers against your public endpoints, so there is no agent, SDK or code change. You only need an endpoint that is reachable from the internet. Private or internal network addresses cannot be monitored.",
   },

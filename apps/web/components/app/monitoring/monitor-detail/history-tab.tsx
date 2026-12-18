@@ -10,9 +10,11 @@ import { EmptyState, ErrorState, Pagination, RangePicker, SkeletonRows, TableWra
 import { OUTCOME_LABEL, OUTCOME_STATUS } from "../common";
 import { FilterBar, FilterSelect } from "../controls";
 import { ChangesList, FailuresList, TimingBreakdown, ValidationLabel } from "../results";
+import { DiagnosisBody } from "../diagnosis";
 
 /** First failure message, else the transport error; never a generic message. */
 export function reasonOf(r: CheckResult): string | null {
+  if (r.diagnosis?.headline) return r.diagnosis.headline;
   if (r.failures?.length) return r.failures[0].message;
   if (r.error_message) return r.error_message;
   return null;
@@ -113,12 +115,18 @@ export function HistoryTab({ monitorId }: { monitorId: string }) {
                     </Td>
                     <Td className="max-w-[360px] truncate text-muted">
                       <span title={reason ?? undefined}>{reason ?? "—"}</span>
-                      {r.failures.length > 1 && <span className="ml-1.5 text-[12px]">+{r.failures.length - 1} more</span>}
+                      {!r.diagnosis && r.failures.length > 1 && <span className="ml-1.5 text-[12px]">+{r.failures.length - 1} more</span>}
                     </Td>
                   </tr>
                   {isOpen && (
                     <tr id={`check-${r.id}`} className="bg-[#fafbfc]">
                       <td colSpan={7} className="px-4 pb-4 pt-1">
+                        {r.diagnosis && (
+                          <div className="mb-3 rounded-[9px] border border-line bg-surface p-4">
+                            <h4 className="mb-2 text-[13.5px] font-semibold text-ink">{r.diagnosis.headline}</h4>
+                            <DiagnosisBody d={r.diagnosis} compact />
+                          </div>
+                        )}
                         <div className="grid gap-5 rounded-[9px] border border-line bg-surface p-4 lg:grid-cols-3">
                           <div>
                             <h4 className="mb-2 text-[12.5px] font-semibold text-ink">Failures</h4>

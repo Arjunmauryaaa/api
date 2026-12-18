@@ -1,4 +1,6 @@
 "use client";
+import { ByViewMode } from "@/components/app/view-mode";
+import { SimpleAddApi } from "@/components/app/simple/add-api";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Lock } from "lucide-react";
@@ -9,7 +11,7 @@ import { Card, EmptyState, PageHeader, SkeletonBlock } from "@/components/app/ui
 import { defaultConfig } from "@/components/app/monitoring/monitor-form";
 import { MonitorWizard } from "@/components/app/monitoring/wizard";
 
-export default function NewMonitorPage() {
+function DetailedNewMonitorPage() {
   return (
     <Suspense fallback={<WizardSkeleton />}>
       <NewMonitor />
@@ -66,4 +68,9 @@ function WizardSkeleton() {
       </div>
     </div>
   );
+}
+
+/** Simple mode (plain-English) by default; the full technical page in Detailed mode. */
+export default function NewMonitorPage() {
+  return <ByViewMode simple={<SimpleAddApi />} detailed={<DetailedNewMonitorPage />} />;
 }

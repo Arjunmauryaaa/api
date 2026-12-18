@@ -27,12 +27,24 @@ public_router = APIRouter(tags=["public"])
 
 KIND_TITLES = {
     "monthly": "Monthly reliability report",
-    "weekly": "Weekly API uptime report",
+    "weekly": "Weekly reliability report",
     "client": "Client reliability report",
     "project": "Project reliability report",
     "incident": "Incident report",
     "response_time": "Response-time report",
 }
+
+
+def default_title(kind: str, start: datetime, end: datetime) -> str:
+    """A-13: the default title follows the real period length (a 7-day "monthly" report is a weekly one)."""
+    if kind in ("monthly", "weekly"):
+        days = (end - start).total_seconds() / 86400
+        if days <= 8:
+            return KIND_TITLES["weekly"]
+        if 27 <= days <= 32:
+            return KIND_TITLES["monthly"]
+        return f"{round(days)}-day reliability report"
+    return KIND_TITLES[kind]
 
 
 class ReportIn(Schema):
@@ -148,7 +160,7 @@ def create_report(body: ReportIn, ctx: WorkspaceContext = Depends(get_workspace_
         client_id=client_id,
         project_id=body.project_id,
         kind=body.kind,
-        title=body.title or KIND_TITLES[body.kind],
+        title=body.title or default_title(body.kind, body.period_start, body.period_end),
         period_start=max(body.period_start, earliest),
         period_end=body.period_end,
         created_by=ctx.user.id,

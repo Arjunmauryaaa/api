@@ -102,8 +102,36 @@ export function StartupVisual() {
   );
 }
 
+export function ManagerVisual() {
+  return (
+    <PreviewFrame title="Simple view · plain English">
+      <div className="rounded-[10px] border border-[#cde8dc] bg-ok-soft p-3">
+        <p className="flex items-center gap-1.5 text-[13px] font-semibold text-ok">
+          <CheckCircle2 className="size-4" aria-hidden /> 11 of 12 APIs are working
+        </p>
+        <p className="mt-0.5 text-[12px] text-muted">Last checked 1 min ago · checks run every 5 minutes</p>
+      </div>
+      <div className="mt-3 rounded-[10px] border border-[#f1cccc] bg-surface p-3">
+        <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-bad">
+          <XCircle className="size-3.5" aria-hidden /> Not working · Booking API for Harbor Travel
+        </p>
+        <p className="mt-1 text-[12.5px] font-medium text-ink">The API&apos;s login key was rejected.</p>
+        <p className="mt-0.5 text-[12px] leading-relaxed text-muted">The key we use may have expired or been changed.</p>
+        <p className="mt-2 inline-flex items-center rounded-full border border-line px-2 py-px text-[11px] font-medium text-ink">Whose side: your settings</p>
+      </div>
+      <div className="mt-3 flex items-center justify-between rounded-[8px] bg-bg px-3 py-2 text-[12px]">
+        <span className="inline-flex items-center gap-1.5 text-ink">
+          <FileText className="size-3.5 text-muted" aria-hidden /> Harbor Travel · monthly report
+        </span>
+        <span className="font-medium text-accent">Worked 99.9%</span>
+      </div>
+    </PreviewFrame>
+  );
+}
+
 export const HERO_VISUALS = {
   agency: AgencyVisual,
   freelancer: FreelancerVisual,
   startup: StartupVisual,
+  manager: ManagerVisual,
 } as const;

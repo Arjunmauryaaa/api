@@ -3,7 +3,7 @@ import { SolutionPage } from "@/components/marketing/solution-page";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = pageMetadata({
-  title: "API monitoring for SaaS startups",
+  title: "API monitoring for SaaS teams",
   description:
     "Monitor your public API and the third-party APIs you depend on. Validate responses, detect contract changes and alert your team by email or signed webhook. Free plan available.",
   path: "/solutions/saas-startups",
@@ -14,7 +14,7 @@ export default function Page() {
     <SolutionPage
       c={{
         href: "/solutions/saas-startups",
-        eyebrow: "SaaS startups",
+        eyebrow: "SaaS teams",
         title: "Catch broken endpoints and contract changes before customers do.",
         lead: "Small SaaS teams ship quickly and depend on payment, email and data providers they do not control. Monitor your own API and the APIs underneath it from the outside, the way customers see them.",
         visual: "startup",
@@ -60,6 +60,10 @@ export default function Page() {
           {
             title: "Alerts into your existing tools",
             body: "Signed webhooks (HMAC SHA-256) let you route incidents to chat, a pager or your own automation.",
+          },
+          {
+            title: "Start from your OpenAPI file",
+            body: "Import your OpenAPI spec or Postman collection and get a monitor for each endpoint, then run the same checks in CI before a deploy goes out.",
           },
           {
             title: "Grows with you",

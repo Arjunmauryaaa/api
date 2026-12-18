@@ -213,9 +213,13 @@ def test_sla_math(client, mock_api):
     assert sla["target_pct"] == 99.0
     assert sla["window_seconds"] == 86400
     assert sla["allowed_downtime_seconds"] == 864           # 1% of 24h
-    assert sla["achieved_pct"] == 90.0 and sla["met"] is False
+    assert sla["check_uptime_pct"] == 90.0                  # 1 of 10 checks failed (check-based uptime)
     assert sla["actual_downtime_seconds"] == 300            # one failed check x 300s interval
+    # A-04: achieved %, met, budget and worst endpoint all derive from the same downtime figure
+    assert sla["achieved_pct"] == round(100 * (1 - 300 / 86400), 3) and sla["met"] is True
+    assert sla["worst_monitor_downtime_seconds"] == sla["actual_downtime_seconds"]
     assert sla["error_budget_remaining_seconds"] == 564
+    assert sla["error_budget_used_pct"] == round(100 * 300 / 864, 1)
     assert sla["per_monitor"][0]["spans"] == 1 and sla["per_monitor"][0]["longest_span_seconds"] == 300
     d = client.get(f"/api/v1/analytics/clients/{s['c2']}?range=24h", headers=H(s["ws"])).json()["data"]
     assert d["sla"]["met"] is True and d["sla"]["actual_downtime_seconds"] == 0

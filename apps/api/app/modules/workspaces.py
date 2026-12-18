@@ -95,7 +95,7 @@ def list_workspaces(user: User = Depends(get_current_user), db: Session = Depend
     rows = db.execute(
         select(Workspace, WorkspaceMember.role)
         .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
-        .where(WorkspaceMember.user_id == user.id)
+        .where(WorkspaceMember.user_id == user.id, Workspace.deleted_at.is_(None))
         .order_by(Workspace.created_at)
     ).all()
     return ok([ws_out(w, r) for w, r in rows])
@@ -107,7 +107,9 @@ def create_workspace(body: WorkspaceIn, user: User = Depends(get_current_user), 
     # Workspace capacity is governed by the plan of the workspaces this user owns.
     owned = list(
         db.execute(
-            select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user.id, WorkspaceMember.role == "owner")
+            select(WorkspaceMember.workspace_id)
+            .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+            .where(WorkspaceMember.user_id == user.id, WorkspaceMember.role == "owner", Workspace.deleted_at.is_(None))
         ).scalars()
     )
     if owned:
@@ -116,7 +118,7 @@ def create_workspace(body: WorkspaceIn, user: User = Depends(get_current_user), 
             raise AppError(
                 402,
                 "WORKSPACES_LIMIT_REACHED",
-                f"Your plan allows {allowed} workspace(s). Upgrade to Agency Pro for more.",
+                f"Your plan allows {allowed} workspace{'' if allowed == 1 else 's'}. Upgrade to Agency Pro for more.",
                 {"limit": allowed, "current": len(owned)},
             )
     ws = Workspace(name=body.name, slug=_slugify(db, body.name), timezone=body.timezone, created_by=user.id)
@@ -148,6 +150,8 @@ def get_workspace(workspace_id: uuid.UUID, user: User = Depends(get_current_user
     if not m:
         raise not_found("Workspace")
     ws = db.get(Workspace, workspace_id)
+    if ws is None or ws.deleted_at is not None:
+        raise not_found("Workspace")
     user.last_workspace_id = ws.id
     db.commit()
     ent = entitlements(db, ws.id)

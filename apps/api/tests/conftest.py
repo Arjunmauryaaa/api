@@ -106,7 +106,7 @@ def _env():
     with eng.begin() as c:
         c.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"))
     eng.dispose()
-    subprocess.check_call([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=API_DIR, env=os.environ.copy(),
+    subprocess.check_call([sys.executable, "-m", "alembic", "upgrade", "heads"], cwd=API_DIR, env=os.environ.copy(),
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     yield
 

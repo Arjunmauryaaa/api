@@ -13,11 +13,13 @@ import {
   Search,
   Archive,
   CircleDot,
+  Shuffle,
 } from "lucide-react";
 import { api, ApiError, useApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { fmtDateTime } from "@/lib/format";
-import type { Incident } from "@/lib/types";
+import type { DiagnosisWho, Incident, IncidentCauseInfo } from "@/lib/types";
+import { DiagnosisBody, WhoChip } from "@/components/app/monitoring/diagnosis";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -195,6 +197,8 @@ export function IncidentDetail() {
         </div>
       ) : null}
 
+      <RootCausePanel incident={i as Incident & IncidentCauseInfo} active={active} />
+
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-1">
           <Card
@@ -284,6 +288,8 @@ function iconFor(t: TItem) {
     return { Icon: Bell, cls: failed ? "text-[#a86513] bg-warn-soft" : "text-muted bg-[#eef0f4]" };
   }
   switch (t.kind) {
+    case "cause_changed":
+      return { Icon: Shuffle, cls: "text-[#a86513] bg-warn-soft" };
     case "opened":
       return { Icon: AlertOctagon, cls: "text-bad bg-bad-soft" };
     case "resolved":
@@ -336,6 +342,11 @@ function Timeline({ items }: { items: TItem[] }) {
               >
                 {t.message}
               </p>
+              {t.cause?.who && (
+                <div className="mt-1.5">
+                  <WhoChip who={t.cause.who as DiagnosisWho} />
+                </div>
+              )}
             </div>
           </li>
         );
@@ -407,5 +418,30 @@ function ResolveModal({ open, onClose, onResolve, busy }: { open: boolean; onClo
         {(p) => <Textarea {...p} rows={4} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Root cause and fix…" />}
       </Field>
     </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ root cause */
+function RootCausePanel({ incident, active }: { incident: Incident & IncidentCauseInfo; active: boolean }) {
+  const root = incident.root_cause;
+  const latest = incident.latest_cause;
+  if (!root) return null;
+  return (
+    <section aria-labelledby="root-cause-title" className={cn("mb-5 rounded-[12px] border px-4 py-4 sm:px-5", active ? "border-[#f3c9c9] bg-[#fffafa]" : "border-line bg-surface")}>
+      <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-bad">
+        <AlertOctagon className="size-3.5" aria-hidden /> <span id="root-cause-title">Root cause</span>
+      </p>
+      <h2 className="mt-1 mb-3 text-[16px] font-semibold leading-snug text-ink">{root.headline}</h2>
+      <DiagnosisBody d={root} compact={!!latest} />
+      {latest && (
+        <div className="mt-4 border-t border-line pt-4">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-[#a86513]">
+            <Shuffle className="size-3.5" aria-hidden /> {active ? "Cause changed, now" : "Latest cause before recovery"}
+          </p>
+          <h3 className="mt-1 mb-3 text-[15px] font-semibold leading-snug text-ink">{latest.headline}</h3>
+          <DiagnosisBody d={latest} />
+        </div>
+      )}
+    </section>
   );
 }

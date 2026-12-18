@@ -1,7 +1,9 @@
-"""Email delivery. Every message is written to email_outbox; SMTP is used when configured.
+"""Email delivery. Every message is written to email_outbox, then sent through EMAIL_PROVIDER.
 
-Without SMTP (local development) messages are marked `logged` and can be read in the
-development mailbox (GET /api/v1/dev/mailbox, only when APP_ENV=development).
+Providers: smtp (any SMTP relay: SES, Mailgun, Brevo, Gmail Workspace...), resend (HTTP API),
+postmark (HTTP API) or dev. With `dev` (the default when SMTP_HOST is empty) messages are marked
+`logged` and can be read in the development mailbox (GET /api/v1/dev/mailbox, APP_ENV=development only).
+Production refuses to start with the dev provider (see app.core.config.production_problems).
 """
 from __future__ import annotations
 
@@ -11,12 +13,20 @@ import ssl
 from datetime import datetime, timezone
 from email.message import EmailMessage
 
+import httpx
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models import EmailOutbox
 
 log = logging.getLogger("app.mailer")
+
+RESEND_URL = "https://api.resend.com/emails"
+POSTMARK_URL = "https://api.postmarkapp.com/email"
+
+
+class EmailDeliveryError(RuntimeError):
+    pass
 
 
 def _smtp_send(to: str, subject: str, text: str, html: str | None) -> None:
@@ -25,9 +35,17 @@ def _smtp_send(to: str, subject: str, text: str, html: str | None) -> None:
     msg["From"] = s.email_from
     msg["To"] = to
     msg["Subject"] = subject
+    if s.email_reply_to:
+        msg["Reply-To"] = s.email_reply_to
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
+    if s.smtp_port == 465:  # implicit TLS
+        with smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=15, context=ssl.create_default_context()) as smtp:
+            if s.smtp_user:
+                smtp.login(s.smtp_user, s.smtp_password)
+            smtp.send_message(msg)
+        return
     with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15) as smtp:
         if s.smtp_starttls:
             smtp.starttls(context=ssl.create_default_context())
@@ -36,22 +54,66 @@ def _smtp_send(to: str, subject: str, text: str, html: str | None) -> None:
         smtp.send_message(msg)
 
 
+def _http_error(provider: str, resp: httpx.Response) -> EmailDeliveryError:
+    # Never include request headers (API keys) in the error; the body is the provider's error message.
+    return EmailDeliveryError(f"{provider} API returned HTTP {resp.status_code}: {resp.text[:300]}")
+
+
+def _resend_send(to: str, subject: str, text: str, html: str | None) -> None:
+    s = get_settings()
+    payload: dict = {"from": s.email_from, "to": [to], "subject": subject, "text": text}
+    if html:
+        payload["html"] = html
+    if s.email_reply_to:
+        payload["reply_to"] = s.email_reply_to
+    resp = httpx.post(RESEND_URL, json=payload, headers={"Authorization": f"Bearer {s.resend_api_key}"}, timeout=15)
+    if resp.status_code >= 300:
+        raise _http_error("Resend", resp)
+
+
+def _postmark_send(to: str, subject: str, text: str, html: str | None) -> None:
+    s = get_settings()
+    payload: dict = {
+        "From": s.email_from,
+        "To": to,
+        "Subject": subject,
+        "TextBody": text,
+        "MessageStream": s.postmark_message_stream,
+    }
+    if html:
+        payload["HtmlBody"] = html
+    if s.email_reply_to:
+        payload["ReplyTo"] = s.email_reply_to
+    resp = httpx.post(
+        POSTMARK_URL,
+        json=payload,
+        headers={"X-Postmark-Server-Token": s.postmark_server_token, "Accept": "application/json"},
+        timeout=15,
+    )
+    if resp.status_code >= 300:
+        raise _http_error("Postmark", resp)
+
+
+SENDERS = {"smtp": _smtp_send, "resend": _resend_send, "postmark": _postmark_send}
+
+
 def send_email(
     db: Session, to: str, subject: str, text: str, html: str | None = None, category: str = "system"
 ) -> EmailOutbox:
     row = EmailOutbox(to_address=to, subject=subject, body_text=text, body_html=html, category=category)
     db.add(row)
     db.flush()
-    s = get_settings()
-    if s.smtp_host:
+    provider = get_settings().resolved_email_provider
+    sender = SENDERS.get(provider)
+    if sender is not None:
         try:
-            _smtp_send(to, subject, text, html)
+            sender(to, subject, text, html)
             row.status = "sent"
             row.sent_at = datetime.now(timezone.utc)
         except Exception as exc:  # noqa: BLE001
             row.status = "failed"
             row.error = str(exc)[:500]
-            log.warning("SMTP delivery to %s failed: %s", to, exc)
+            log.warning("%s delivery to %s failed: %s", provider, to, exc)
             raise
     else:
         row.status = "logged"

@@ -11,8 +11,8 @@ import { pageMetadata } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Solutions for agencies, freelancers and SaaS startups",
-  description: `How ${SITE.name} fits software agencies, freelance developers and SaaS startups: multi-client API monitoring, response validation and reliability reports.`,
+  title: "Solutions for agencies, freelancers, SaaS teams, project managers and BAs",
+  description: `How ${SITE.name} fits software agencies, freelance developers, SaaS teams, and the project managers and business analysts who answer to clients: multi-client API monitoring, plain-English failure explanations and reliability reports.`,
   path: "/solutions",
 });
 
@@ -20,13 +20,14 @@ const POINTS: Record<string, string[]> = {
   "/solutions/software-agencies": ["Every client in one workspace", "Monthly reliability reports", "Shared team alerts"],
   "/solutions/freelancers": ["Set up in minutes", "Quiet, meaningful alerts", "Free plan to start"],
   "/solutions/saas-startups": ["Contract change detection", "Monitor your providers", "Signed webhooks to chat"],
+  "/solutions/project-managers": ["Plain-English status", "Whose side is it?", "One-step client reports"],
 };
 
-const ROWS: { need: string; values: [string, string, string] }[] = [
-  { need: "Typical number of APIs", values: ["Many, across clients", "A handful, across clients", "Your own plus providers"] },
-  { need: "Main question", values: ["Which client needs attention?", "Did anything break overnight?", "Did a deploy or provider break us?"] },
-  { need: "Most useful features", values: ["Client grouping, reports", "Quiet alerts, quick setup", "Contract changes, webhooks"] },
-  { need: "Usual starting plan", values: ["Agency", "Developer", "Developer"] },
+const ROWS: { need: string; values: [string, string, string, string] }[] = [
+  { need: "Typical number of APIs", values: ["Many, across clients", "A handful, across clients", "Your own plus providers", "Whatever your clients run"] },
+  { need: "Main question", values: ["Which client needs attention?", "Did anything break overnight?", "Did a deploy or provider break us?", "What broke, and whose job is it?"] },
+  { need: "Most useful features", values: ["Client grouping, reports", "Quiet alerts, quick setup", "Contract changes, webhooks", "Simple view, client reports"] },
+  { need: "Usual starting plan", values: ["Agency", "Developer", "Developer", "Agency (shared with your developers)"] },
 ];
 
 const MODEL = [
@@ -42,8 +43,8 @@ export default function SolutionsPage() {
       <PageHero
         size="lg"
         eyebrow="Solutions"
-        title="Built for people who look after more than one API."
-        lead={`${SITE.name} is designed around clients and projects, which suits agencies and freelancers, and works just as well for a startup watching its own API and its providers.`}
+        title="Built for everyone who answers for a client’s APIs."
+        lead={`${SITE.name} is designed around clients and their apps, which suits agencies and freelancers, works just as well for a SaaS team watching its own API and providers, and explains everything in plain English for the project managers and BAs in between.`}
         actions={
           <>
             <ButtonLink href="/signup" size="lg">
@@ -60,7 +61,7 @@ export default function SolutionsPage() {
         <h2 id="personas" className="sr-only">
           Choose your situation
         </h2>
-        <ul className="grid gap-4 md:grid-cols-3">
+        <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {SOLUTIONS.map(({ href, label, desc, Icon }, i) => (
             <Reveal as="li" key={href} delay={i * 0.04}>
               <Link
@@ -112,7 +113,7 @@ export default function SolutionsPage() {
           Which one sounds like you?
         </h2>
         <div className="mt-8 overflow-x-auto rounded-[12px] border border-line bg-surface">
-          <table className="w-full min-w-[680px] text-left text-[14px]">
+          <table className="w-full min-w-[820px] text-left text-[14px]">
             <thead className="border-b border-line bg-[#fbfbfc]">
               <tr>
                 <th scope="col" className="px-5 py-3.5 text-[13px] font-medium text-muted">
@@ -143,6 +144,20 @@ export default function SolutionsPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      </Band>
+
+      <Band labelledBy="compare-tools">
+        <div className="flex flex-col items-start justify-between gap-4 rounded-[12px] border border-line bg-surface p-6 sm:flex-row sm:items-center">
+          <div>
+            <h2 id="compare-tools" className="text-[18px] font-semibold text-ink">
+              Already using another monitoring tool?
+            </h2>
+            <p className="mt-1 text-[14px] text-muted">Honest comparisons with UptimeRobot, Better Stack, Checkly and Postman Monitors, including where they are stronger.</p>
+          </div>
+          <ButtonLink href="/compare" variant="secondary">
+            Compare tools <ArrowRight className="size-4" aria-hidden />
+          </ButtonLink>
         </div>
       </Band>
 

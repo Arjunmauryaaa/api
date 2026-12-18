@@ -249,7 +249,7 @@ export function ReportDetail() {
   );
 }
 
-function ShareModal({ open, reportId, onClose, onCreated }: { open: boolean; reportId: string; onClose: () => void; onCreated: () => void }) {
+export function ShareModal({ open, reportId, onClose, onCreated }: { open: boolean; reportId: string; onClose: () => void; onCreated: () => void }) {
   const toast = useToast();
   const [expiry, setExpiry] = useState("30");
   const [busy, setBusy] = useState(false);

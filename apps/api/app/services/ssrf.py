@@ -19,7 +19,15 @@ class BlockedDestination(Exception):
 
 
 class DnsFailure(Exception):
-    pass
+    """`kind`: not_found (NXDOMAIN / no address), timeout, or failure (resolver error)."""
+
+    def __init__(self, message: str = "", kind: str = "failure", host: str | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.host = host
+
+
+_NOT_FOUND_ERRNOS = {getattr(socket, n) for n in ("EAI_NONAME", "EAI_NODATA") if hasattr(socket, n)} | {11001, 11004, -2, -5, 8}
 
 
 BLOCKED_HOSTNAMES = {
@@ -162,11 +170,16 @@ async def resolve_safe(target: Target) -> list[str]:
             infos = await asyncio.wait_for(
                 loop.getaddrinfo(target.host, target.port, type=socket.SOCK_STREAM), timeout=5
             )
-        except (socket.gaierror, asyncio.TimeoutError, UnicodeError) as exc:
-            raise DnsFailure(f"Could not resolve {target.host}.") from exc
+        except asyncio.TimeoutError as exc:
+            raise DnsFailure(f"Could not resolve {target.host}.", "timeout", target.host) from exc
+        except socket.gaierror as exc:
+            kind = "not_found" if exc.errno in _NOT_FOUND_ERRNOS else "failure"
+            raise DnsFailure(f"Could not resolve {target.host}.", kind, target.host) from exc
+        except UnicodeError as exc:
+            raise DnsFailure(f"Could not resolve {target.host}.", "not_found", target.host) from exc
         addrs = list(dict.fromkeys(info[4][0] for info in infos))
     if not addrs:
-        raise DnsFailure(f"Could not resolve {target.host}.")
+        raise DnsFailure(f"Could not resolve {target.host}.", "not_found", target.host)
     if target.allowlisted:
         return addrs
     if any(is_blocked_ip(a) for a in addrs):

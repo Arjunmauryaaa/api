@@ -1,7 +1,7 @@
 "use client";
 /** Step 3: client/project, base address, variables (plain labels), and how each group signs in. */
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Eye, EyeOff, Globe, Lock, Plus, ShieldCheck, Users } from "lucide-react";
+import { Globe, Lock, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { useState } from "react";
 import { api, useApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -13,14 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { useClientOptions } from "@/components/app/monitoring/project-form";
 import { AuthIcon, ChoiceCard, authSentence, emptyCred, type CredChoice, type FlowState } from "./shared";
+import { ValuesSection } from "./values";
 
 type Member = { id: string; user_id: string; email: string; full_name: string; role: string };
-
-function humanize(name: string) {
-  const s = name.replace(/^(query|body)_/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ").trim();
-  if (/^base ?url$/i.test(s)) return "Website address of the API";
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 export function ConnectStep({
   data,
@@ -41,13 +36,11 @@ export function ConnectStep({
   const [newClient, setNewClient] = useState("");
   const [clientBusy, setClientBusy] = useState(false);
   const [clientErr, setClientErr] = useState<unknown>(null);
-  const [reveal, setReveal] = useState<Record<string, boolean>>({});
 
   const selected = new Set(state.selected);
-  const schemes = data.auth_schemes.filter((s) => s.applies_to.some((k) => selected.has(k)));
-  const used = new Set<string>();
-  for (const c of data.candidates) if (selected.has(c.key)) c.needs_values.forEach((v) => used.add(v));
-  const vars = data.variables.filter((v) => !v.auth_only && (v.used_by > 0 || v.required) && (used.has(v.name) || v.has_value) && v.name !== "baseUrl");
+  const allSchemes = data.auth_schemes.filter((s) => s.applies_to.some((k) => selected.has(k)));
+  const autoSchemes = allSchemes.filter((s) => s.auto);
+  const schemes = allSchemes.filter((s) => !s.auto);
   const devs = (members.data?.members ?? []).filter((m) => m.role === "owner" || m.role === "admin");
   const setCred = (id: string, patch: Partial<CredChoice>) => set({ creds: { ...state.creds, [id]: { ...(state.creds[id] ?? emptyCred()), ...patch } } });
   const anyAsk = schemes.some((s) => state.creds[s.id]?.mode === "ask");
@@ -171,51 +164,7 @@ export function ConnectStep({
       )}
 
       {/* values */}
-      {vars.length > 0 && (
-        <section aria-labelledby="vals-h" className="flex flex-col gap-3">
-          <div>
-            <h3 id="vals-h" className="text-[14px] font-semibold text-ink">
-              Values used in the addresses
-            </h3>
-            <p className="mt-0.5 text-[12.5px] text-muted">Fill in anything marked required. Hidden values stay encrypted; leave them blank to keep what the file had.</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {vars.map((v) => (
-              <Field
-                key={v.name}
-                label={humanize(v.name)}
-                required={v.required}
-                error={errors[`var:${v.name}`]}
-                hint={`${v.used_by ? `Used by ${v.used_by} endpoint${v.used_by === 1 ? "" : "s"}` : ""}${v.source ? ` · from ${v.source}` : ""}`}
-              >
-                {(p) => (
-                  <div className="relative">
-                    <Input
-                      {...p}
-                      type={v.secret && !reveal[v.name] ? "password" : "text"}
-                      autoComplete="off"
-                      value={state.variables[v.name] ?? (v.secret ? "" : (v.value ?? ""))}
-                      onChange={(e) => set({ variables: { ...state.variables, [v.name]: e.target.value } })}
-                      placeholder={v.secret && v.value_preview ? `Saved: ${v.value_preview}` : v.required ? "Required" : ""}
-                      className={cn(v.secret && "pr-9")}
-                    />
-                    {v.secret && (
-                      <button
-                        type="button"
-                        onClick={() => setReveal((r) => ({ ...r, [v.name]: !r[v.name] }))}
-                        aria-label={reveal[v.name] ? "Hide value" : "Show value"}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
-                      >
-                        {reveal[v.name] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </Field>
-            ))}
-          </div>
-        </section>
-      )}
+      <ValuesSection data={data} state={state} set={set} />
 
       {/* sign-in */}
       <section aria-labelledby="signin-h" className="flex flex-col gap-3">
@@ -224,9 +173,27 @@ export function ConnectStep({
             <ShieldCheck className="size-4 text-muted" aria-hidden /> How do they sign in?
           </h3>
           <p className="mt-0.5 text-[12.5px] text-muted">
-            {schemes.length ? "Enter what you have, or ask a developer. Values are encrypted and never shown again." : "None of the selected endpoints need sign-in details."}
+            {schemes.length
+              ? "Enter what you have, or ask a developer. Values are encrypted and never shown again."
+              : autoSchemes.length
+                ? "Handled for you."
+                : "None of the selected endpoints need sign-in details."}
           </p>
         </div>
+        {autoSchemes.map((s) => (
+          <div key={s.id} className="flex min-w-0 items-start gap-3 rounded-[12px] border border-ok/30 bg-ok-soft/40 p-4">
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-surface text-ok ring-1 ring-ok/30">
+              <RefreshCw className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-semibold text-ink">Signs in automatically using “{s.auto?.from_name}”</p>
+              <p className="text-[12.5px] text-muted">
+                {s.count} endpoint{s.count === 1 ? "" : "s"} use the {s.label.toLowerCase()} that “{s.auto?.from_name}” returns
+                {s.auto?.path ? ` (${s.auto.path})` : ""}. Monitors run it before every check, so the token never expires. Nothing to enter.
+              </p>
+            </div>
+          </div>
+        ))}
         {schemes.map((s) => {
           const c = state.creds[s.id] ?? emptyCred();
           const err = errors[`cred:${s.id}`];

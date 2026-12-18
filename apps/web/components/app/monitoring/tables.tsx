@@ -103,7 +103,7 @@ export function MonitorsTable({
                 <MethodTag method={m.method} />
               </Td>
               <Td>
-                {m.setup_state === "needs_credentials" ? <NeedsCredentialsBadge monitorId={m.id} /> : <MorphStatus status={m.status} />}
+                {m.setup_state && m.setup_state !== "ready" ? <NeedsCredentialsBadge monitorId={m.id} state={m.setup_state} /> : <MorphStatus status={m.status} />}
               </Td>
               <Td className="whitespace-nowrap text-right font-mono tabular-nums">{fmtMs(m.last_latency_ms)}</Td>
               <Td className="whitespace-nowrap text-muted">

@@ -10,9 +10,30 @@ from sqlalchemy import select
 
 from app.core.deps import WorkspaceContext, get_workspace_context
 from app.core.exceptions import conflict, ok
-from app.models import Client, Incident, IncidentComment, IncidentEvent, Monitor, NotificationDelivery, Project, User
+from app.models import (
+    Client,
+    Incident,
+    IncidentComment,
+    IncidentEvent,
+    Monitor,
+    MonitorResponseSample,
+    MonitorResult,
+    NotificationDelivery,
+    Project,
+    User,
+)
 from app.modules.common import Schema, audit, iso, paginate, resolve_range
+from app.services.diagnosis import from_stored, same_cause
 from app.services.incident_engine import manual_event
+
+
+def result_diagnosis(r: MonitorResult, monitor: Monitor | None, sample: MonitorResponseSample | None) -> dict | None:
+    if r.diagnosis is not None:
+        return r.diagnosis
+    try:
+        return from_stored(r, monitor, sample)
+    except Exception:  # noqa: BLE001
+        return None
 
 router = APIRouter(tags=["incidents"])
 ACTIVE = ("open", "acknowledged", "investigating")
@@ -26,8 +47,41 @@ class CommentIn(Schema):
     body: str = Field(min_length=1, max_length=5000)
 
 
-def incident_out(i: Incident, names: dict) -> dict:
+def _causes(i: Incident, fallback: dict | None = None) -> tuple[dict | None, dict | None]:
+    root = i.root_cause or fallback
+    latest = i.latest_cause
+    if latest is not None and same_cause(latest, root):
+        latest = None  # only reported when it differs from the root cause
+    return root, latest
+
+
+def _fallback_causes(ctx: WorkspaceContext, rows: list[Incident]) -> dict:
+    """Older incidents (before diagnosis existed): diagnose the result that opened them, on the fly."""
+    todo = [i for i in rows if i.root_cause is None]
+    if not todo:
+        return {}
+    mons = {m.id: m for m in ctx.db.execute(select(Monitor).where(Monitor.id.in_({i.monitor_id for i in todo}))).scalars()}
+    out: dict = {}
+    for i in todo:
+        r = ctx.db.execute(
+            select(MonitorResult)
+            .where(MonitorResult.monitor_id == i.monitor_id, MonitorResult.checked_at >= i.started_at,
+                   MonitorResult.outcome != "up")
+            .order_by(MonitorResult.checked_at)
+            .limit(1)
+        ).scalar_one_or_none()
+        if r is None:
+            continue
+        smp = None
+        if r.diagnosis is None:
+            smp = ctx.db.execute(select(MonitorResponseSample).where(MonitorResponseSample.result_id == r.id)).scalar_one_or_none()
+        out[i.id] = result_diagnosis(r, mons.get(i.monitor_id), smp)
+    return out
+
+
+def incident_out(i: Incident, names: dict, fallback: dict | None = None) -> dict:
     now = datetime.now(timezone.utc)
+    root, latest = _causes(i, (fallback or {}).get(i.id))
     return {
         "id": str(i.id),
         "title": i.title,
@@ -50,6 +104,8 @@ def incident_out(i: Incident, names: dict) -> dict:
         "last_failure_reason": i.last_failure_reason,
         "failed_rules": i.failed_rules,
         "resolution_note": i.resolution_note,
+        "root_cause": root,
+        "latest_cause": latest,
     }
 
 
@@ -91,13 +147,14 @@ def list_incidents(
     stmt = stmt.order_by(Incident.started_at.desc())
     rows, meta = paginate(ctx.db, stmt, page, page_size)
     names = _names(ctx, rows)
-    return ok([incident_out(i, names) for i in rows], meta=meta)
+    fb = _fallback_causes(ctx, rows)
+    return ok([incident_out(i, names, fb) for i in rows], meta=meta)
 
 
 @router.get("/incidents/{incident_id}")
 def get_incident(incident_id: str, ctx: WorkspaceContext = Depends(get_workspace_context)):
     i = ctx.get_or_404(Incident, incident_id, "Incident")
-    out = incident_out(i, _names(ctx, [i]))
+    out = incident_out(i, _names(ctx, [i]), _fallback_causes(ctx, [i]))
     events = list(
         ctx.db.execute(select(IncidentEvent).where(IncidentEvent.incident_id == i.id).order_by(IncidentEvent.created_at)).scalars()
     )
@@ -114,7 +171,8 @@ def get_incident(incident_id: str, ctx: WorkspaceContext = Depends(get_workspace
         ).scalars()
     )
     timeline = [
-        {"type": "event", "kind": e.kind, "message": e.message, "actor": users.get(e.actor_user_id), "at": iso(e.created_at)}
+        {"type": "event", "kind": e.kind, "message": e.message, "actor": users.get(e.actor_user_id), "at": iso(e.created_at),
+         **({"cause": e.data.get("cause")} if e.data and e.data.get("cause") else {})}
         for e in events
     ] + [
         {"type": "comment", "kind": "comment", "message": c.body, "actor": users.get(c.user_id), "at": iso(c.created_at)}

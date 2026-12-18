@@ -9,7 +9,8 @@ import { CtaBand } from "@/components/marketing/cta-band";
 import { Band } from "@/components/marketing/section";
 import { Faq } from "@/components/marketing/faq";
 import { formatInterval, formatLimit, getPlans, type Plan } from "@/lib/plans";
-import { pageMetadata } from "@/lib/seo";
+import { absUrl, pageMetadata } from "@/lib/seo";
+import { JsonLd } from "@/components/marketing/json-ld";
 import { SITE } from "@/lib/site";
 import { cn } from "@/lib/cn";
 
@@ -163,6 +164,26 @@ export default async function PricingPage() {
   const maxSaving = plans ? plans.reduce((m, p) => Math.max(m, annualSaving(p)), 0) : 0;
   return (
     <>
+      <JsonLd
+        data={[
+          {
+            "@context": "https://schema.org",
+            "@type": "SoftwareApplication",
+            name: SITE.name,
+            applicationCategory: "DeveloperApplication",
+            operatingSystem: "Web",
+            url: absUrl("/pricing"),
+            ...(plans
+              ? { offers: plans.map((p) => ({ "@type": "Offer", name: p.name, price: String(p.price_monthly), priceCurrency: "INR", description: p.description })) }
+              : {}),
+          },
+          {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            mainEntity: PRICING_FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+          },
+        ]}
+      />
       <PageHero
         align="center"
         size="lg"

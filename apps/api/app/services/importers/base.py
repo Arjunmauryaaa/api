@@ -159,6 +159,12 @@ class EndpointCandidate:
     example_response: str | None = None
     description: str | None = None
     warnings: list[str] = field(default_factory=list)
+    # request chaining: variables this request sets from its response ({var, source, path|header, scope})
+    produces: list[dict[str, Any]] = field(default_factory=list)
+    # pure {{var}} templates used by the sign-in (never literal secrets)
+    auth_templates: list[str] = field(default_factory=list)
+    # values inferred from saved examples: {var: value}
+    inferred: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -279,18 +285,57 @@ def origin_of(url: str) -> str | None:
     return None
 
 
+_ID_SEG = re.compile(r"^(\d+|[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{24}|\{\{.*\}\}|\{.*\}|:.+)$", re.I)
+_VERSION_SEG = re.compile(r"^(v\d+(\.\d+)?|api|rest)$", re.I)
+_SPECIAL = {"health": "Health check", "healthz": "Health check", "ping": "Ping", "status": "Status check", "version": "Version",
+            "me": "My account", "openapi": "API description", "swagger": "API description", "login": "Sign in", "signin": "Sign in", "logout": "Sign out", "token": "Get access token"}
+
+
+def _singular(word: str) -> str:
+    w = word
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"
+    if w.endswith(("ses", "xes", "ches", "shes")):
+        return w[:-2]
+    if w.endswith("s") and not w.endswith("ss") and len(w) > 3:
+        return w[:-1]
+    return w
+
+
 def name_from_url(method: str, url: str) -> str:
+    """Readable names for endpoints without one: 'GET /v1/orders' -> 'List orders', 'GET /orders/{id}' -> 'Get order'."""
     try:
         path = urlsplit(url).path or "/"
     except ValueError:
         path = url
-    path = VAR_RE.sub(lambda m: m.group(1), path)
     parts = [p for p in path.split("/") if p]
+    method = (method or "GET").upper()
     if not parts:
-        return f"{method} home"
-    tail = " ".join(parts[-2:]) if len(parts) > 1 and (parts[-1].isdigit() or parts[-1].startswith("{")) else parts[-1]
-    tail = re.sub(r"[-_]+", " ", tail).strip()
-    return f"{method} {tail}"[:160]
+        return "Home page" if method == "GET" else f"{method.title()} home"
+    has_id = bool(_ID_SEG.match(parts[-1]))
+    words = [p for p in parts if not _ID_SEG.match(p) and not _VERSION_SEG.match(p)]
+    if not words:
+        return f"{method} {path}"[:160]
+    res = re.sub(r"[-_.]+", " ", re.sub(r"\.(json|xml|yaml|yml)$", "", words[-1], flags=re.I)).strip()
+    parent = re.sub(r"[-_]+", " ", words[-2]).strip() if len(words) > 1 else ""
+    low = res.lower()
+    if low in _SPECIAL and not has_id:
+        base = _SPECIAL[low]
+        return (base if method in ("GET", "HEAD") or low in ("login", "signin", "logout", "token") else f"{method.title()} {low}")[:160]
+    if parent and low in ("search", "count", "export", "summary", "stats"):
+        res, low = f"{parent} {res}", f"{parent} {res}".lower()
+    one = " ".join(res.split()[:-1] + [_singular(res.split()[-1])]) if res.split() else res
+    if method in ("GET", "HEAD"):
+        name = f"Get {one}" if has_id else f"List {res}" if low.endswith("s") else f"Get {res}"
+    elif method == "POST":
+        name = f"Create {_singular(one)}" if not has_id else f"Send {one}"
+    elif method in ("PUT", "PATCH"):
+        name = f"Update {one}"
+    elif method == "DELETE":
+        name = f"Delete {one}"
+    else:
+        name = f"{method.title()} {res}"
+    return name[:160]
 
 
 def mask_json_text(text: str | None, limit: int = 8000) -> str | None:

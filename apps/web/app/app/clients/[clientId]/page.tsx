@@ -1,4 +1,6 @@
 "use client";
+import { ByViewMode } from "@/components/app/view-mode";
+import { SimpleClient } from "@/components/app/simple/client";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Archive, ExternalLink, FolderKanban, Pencil, Plus, Trash2 } from "lucide-react";
@@ -20,7 +22,7 @@ import { ClientAnalyticsTab } from "@/components/app/analytics/client-analytics"
 
 type Tab = "analytics" | "overview" | "projects" | "monitors" | "incidents" | "reports" | "settings";
 
-export default function ClientDetailPage() {
+function DetailedClientDetailPage() {
   const { clientId } = useParams<{ clientId: string }>();
   const router = useRouter();
   const toast = useToast();
@@ -299,4 +301,9 @@ function EmptySkeleton() {
       ))}
     </div>
   );
+}
+
+/** Simple mode (plain-English) by default; the full technical page in Detailed mode. */
+export default function ClientDetailPage() {
+  return <ByViewMode simple={<SimpleClient />} detailed={<DetailedClientDetailPage />} />;
 }

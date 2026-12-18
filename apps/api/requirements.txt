@@ -13,6 +13,7 @@ cryptography>=42
 jsonschema>=4.22
 reportlab>=4.0
 pyyaml>=6.0
+sentry-sdk>=2.19
 pytest>=8
 # Local development only: embedded PostgreSQL when Docker/Postgres is not installed
 pgserver>=0.1.4 ; platform_system != "Linux" or python_version >= "3.9"

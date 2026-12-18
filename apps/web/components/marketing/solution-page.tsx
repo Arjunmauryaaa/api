@@ -4,6 +4,8 @@ import { ButtonLink } from "@/components/ui/button";
 import { getPlans, formatInterval, formatLimit, type PlanCode } from "@/lib/plans";
 import { getTool, type ToolSlug } from "@/lib/tools/registry";
 import { SITE } from "@/lib/site";
+import { absUrl } from "@/lib/seo";
+import { JsonLd } from "./json-ld";
 import { cn } from "@/lib/cn";
 import { PageHero } from "./page-hero";
 import { ApiExchange, type ApiExchangeProps } from "./motion/api-exchange";
@@ -112,6 +114,18 @@ export function SolutionPage({ c }: { c: SolutionContent }) {
   const Visual = HERO_VISUALS[c.visual];
   return (
     <>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "SoftwareApplication",
+          name: SITE.name,
+          applicationCategory: "DeveloperApplication",
+          operatingSystem: "Web",
+          url: absUrl(c.href),
+          description: c.lead,
+          audience: { "@type": "Audience", audienceType: c.eyebrow },
+        }}
+      />
       <PageHero
         breadcrumb={[
           { label: "Home", href: "/" },
@@ -120,7 +134,7 @@ export function SolutionPage({ c }: { c: SolutionContent }) {
         ]}
         eyebrow={
           <>
-            {self && <self.Icon className="size-3.5" aria-hidden />} For {c.eyebrow.toLowerCase()}
+            {self && <self.Icon className="size-3.5" aria-hidden />} For {/^[A-Z][a-z]*(\s|$)/.test(c.eyebrow) ? c.eyebrow.charAt(0).toLowerCase() + c.eyebrow.slice(1) : c.eyebrow}
           </>
         }
         title={c.title}

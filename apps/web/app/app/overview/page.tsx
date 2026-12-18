@@ -1,4 +1,6 @@
 "use client";
+import { ByViewMode } from "@/components/app/view-mode";
+import { SimpleHome } from "@/components/app/simple/home";
 import Link from "next/link";
 import { useState } from "react";
 import { Activity, ArrowRight, Building2, CheckCircle2, FolderKanban, Plus, ShieldAlert, Siren, UserPlus, XCircle } from "lucide-react";
@@ -15,7 +17,7 @@ import { Stagger, StaggerItem } from "@/components/motion/page-transition";
 import { PortfolioHealthStrip } from "@/components/app/analytics/portfolio-strip";
 import { NeedsCredentialsNotice } from "@/components/app/import/needs-credentials";
 
-export default function OverviewPage() {
+function DetailedOverviewPage() {
   const { user, can } = useSession();
   const [range, setRange] = useState<RangeValue>("24h");
   const { data, error, loading, reload } = useApi<OverviewData>("/overview", { range }, { refreshMs: 30000 });
@@ -251,3 +253,7 @@ function FirstRun({ clients, projects, canManage }: { clients: number; projects:
   );
 }
 
+/** Simple mode (plain-English) by default; the full technical page in Detailed mode. */
+export default function OverviewPage() {
+  return <ByViewMode simple={<SimpleHome />} detailed={<DetailedOverviewPage />} />;
+}

@@ -12,7 +12,10 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user_unverified
 from app.core.exceptions import AppError, bad_request, ok
+from app.core.ratelimit import check as rl_check
+from app.core.ratelimit import clear as rl_clear
 from app.core.ratelimit import client_ip, limit
+from app.core.ratelimit import record as rl_record
 from app.core.security import (
     create_session_jwt,
     hash_password,
@@ -88,7 +91,7 @@ def user_out(db: Session, u: User) -> dict:
     memberships = db.execute(
         select(WorkspaceMember, Workspace)
         .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
-        .where(WorkspaceMember.user_id == u.id)
+        .where(WorkspaceMember.user_id == u.id, Workspace.deleted_at.is_(None))
         .order_by(Workspace.created_at)
     ).all()
     return {
@@ -98,6 +101,7 @@ def user_out(db: Session, u: User) -> dict:
         "first_name": u.full_name.split(" ")[0],
         "timezone": u.timezone,
         "email_verified": u.email_verified_at is not None,
+        "two_factor_enabled": u.totp_enabled_at is not None,
         "created_at": iso(u.created_at),
         "last_workspace_id": sid(u.last_workspace_id),
         "workspaces": [{"id": str(w.id), "name": w.name, "slug": w.slug, "role": m.role} for m, w in memberships],
@@ -184,10 +188,67 @@ def signup(body: SignupIn, request: Request, response: Response, db: Session = D
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    limit(request, "login", 10, 300)
-    user = db.execute(select(User).where(User.email == body.email.lower())).scalar_one_or_none()
-    if user is None or not verify_password(body.password, user.password_hash):
+    # Only FAILED attempts count, per account+IP (so one office NAT can't lock everyone out and an attacker
+    # can't lock a victim out from other networks), with a higher per-IP ceiling and a per-account cap
+    # against distributed guessing.
+    email = body.email.lower()
+    ip = client_ip(request)
+    fail_keys = ((f"login-fail:{email}:{ip}", 10, 900), (f"login-fail-ip:{ip}", 50, 900), (f"login-fail-acct:{email}", 100, 3600))
+    for key, cap, window in fail_keys:
+        rl_check(key, cap, window)
+    user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+    if user is None or user.deleted_at is not None or not verify_password(body.password, user.password_hash):
+        for key, _cap, window in fail_keys:
+            rl_record(key, window)
         raise AppError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.")
+    rl_clear(fail_keys[0][0])
+    if user.totp_enabled_at is not None:
+        # Password OK, second factor still needed: no session yet, only a short-lived signed challenge.
+        return ok({"two_factor_required": True, "challenge": _twofa_challenge(user)})
+    _issue_session(db, user, request, response)
+    db.commit()
+    return ok(user_out(db, user))
+
+
+# ---------------------------------------------------------------- two-factor login step
+class TwoFactorLoginIn(Schema):
+    challenge: str = Field(min_length=20, max_length=1000)
+    code: str = Field(min_length=6, max_length=20)
+
+
+def _pw_fingerprint(user: User) -> str:
+    # ties the challenge to the current password: a password reset invalidates outstanding challenges
+    return hash_token("2fa:" + user.password_hash)[:20]
+
+
+def _twofa_challenge(user: User) -> str:
+    import jwt
+
+    now = datetime.now(timezone.utc)
+    claims = {"sub": str(user.id), "purpose": "login-2fa", "pwf": _pw_fingerprint(user), "iat": now, "exp": now + timedelta(minutes=5)}
+    return jwt.encode(claims, get_settings().secret_key, algorithm="HS256")
+
+
+@router.post("/login/2fa")
+def login_2fa(body: TwoFactorLoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    import uuid as _uuid
+
+    import jwt
+
+    from app.modules.account import check_second_factor
+
+    limit(request, "login-2fa", 20, 300)
+    expired = AppError(401, "CHALLENGE_EXPIRED", "Your sign-in timed out. Enter your email and password again.")
+    try:
+        claims = jwt.decode(body.challenge, get_settings().secret_key, algorithms=["HS256"])
+        user = db.get(User, _uuid.UUID(claims["sub"])) if claims.get("purpose") == "login-2fa" else None
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise expired
+    if user is None or user.deleted_at is not None or user.totp_enabled_at is None or claims.get("pwf") != _pw_fingerprint(user):
+        raise expired
+    if not check_second_factor(db, user, body.code):
+        db.commit()
+        raise AppError(400, "INVALID_CODE", "That code didn't work. Try the newest code from your authenticator app, or a recovery code.")
     _issue_session(db, user, request, response)
     db.commit()
     return ok(user_out(db, user))
@@ -246,7 +307,8 @@ def change_password(body: ChangePasswordIn, request: Request, user: User = Depen
 
 
 @router.post("/verify-email")
-def verify_email(body: TokenIn, db: Session = Depends(get_db)):
+def verify_email(body: TokenIn, request: Request, db: Session = Depends(get_db)):
+    limit(request, "verify-email", 30, 600)  # tokens are unguessable; this just stops brute-force noise
     row = _consume(db, body.token, "verify_email")
     user = db.get(User, row.user_id)
     if user and user.email_verified_at is None:
@@ -269,7 +331,7 @@ def resend_verification(request: Request, user: User = Depends(get_current_user_
 def forgot_password(body: EmailIn, request: Request, db: Session = Depends(get_db)):
     limit(request, "forgot", 5, 3600)
     user = db.execute(select(User).where(User.email == body.email.lower())).scalar_one_or_none()
-    if user:
+    if user and user.deleted_at is None:
         _send_token_email(db, user, "reset_password")
         db.commit()
     # Same response either way: no account enumeration.
@@ -277,7 +339,8 @@ def forgot_password(body: EmailIn, request: Request, db: Session = Depends(get_d
 
 
 @router.post("/reset-password")
-def reset_password(body: ResetIn, db: Session = Depends(get_db)):
+def reset_password(body: ResetIn, request: Request, db: Session = Depends(get_db)):
+    limit(request, "reset-password", 10, 600)
     row = _consume(db, body.token, "reset_password")
     user = db.get(User, row.user_id)
     if user is None:

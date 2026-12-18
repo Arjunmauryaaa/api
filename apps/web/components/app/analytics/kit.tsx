@@ -510,7 +510,7 @@ export function SlaMeter({ sla, target, onTarget, compactLayout }: { sla: SlaBlo
             <AnimatedValue value={pct(sla.achieved_pct, 3)} />
           </span>
           <span className="text-[12.5px] text-muted">
-            achieved vs <span className="font-mono text-ink">{sla.target_pct}%</span> target
+            time up (worst API) vs <span className="font-mono text-ink">{sla.target_pct}%</span> target
           </span>
         </div>
         <span
@@ -545,7 +545,7 @@ export function SlaMeter({ sla, target, onTarget, compactLayout }: { sla: SlaBlo
       <div className={cn("grid gap-4", !compactLayout && "sm:grid-cols-2")}>
         <div>
           <div className="mb-1.5 flex items-baseline justify-between text-[12px]">
-            <span className="text-muted">Downtime used</span>
+            <span className="text-muted">Downtime used (worst API)</span>
             <span className="font-mono tabular-nums text-ink">
               {dur(actual)} <span className="text-muted">of {dur(allowed)} allowed</span>
             </span>

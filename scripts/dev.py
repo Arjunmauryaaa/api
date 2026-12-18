@@ -52,7 +52,7 @@ def main() -> None:
     env["PYTHONUNBUFFERED"] = "1"
 
     log("db", "Applying migrations…\n")
-    subprocess.check_call([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=API, env=env)
+    subprocess.check_call([sys.executable, "-m", "alembic", "upgrade", "heads"], cwd=API, env=env)
 
     procs: dict[str, subprocess.Popen] = {}
     popen = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env, encoding="utf-8", errors="replace")

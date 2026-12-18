@@ -4,12 +4,13 @@ import { Container } from "@/components/marketing/container";
 import { ProductPreview } from "@/components/marketing/product-preview";
 import { ApiFlow } from "./api-flow";
 import { RiseIn } from "./rise-in";
+import { SITE } from "@/lib/site";
 import "./hero.css";
 
 const FACTS = [
-  { Icon: Wrench, label: "13 free developer tools" },
-  { Icon: ShieldCheck, label: "20 response validation rules" },
-  { Icon: Webhook, label: "Signed webhook alerts" },
+  { Icon: Wrench, label: "Import from Postman, OpenAPI, cURL, HAR" },
+  { Icon: ShieldCheck, label: "Every failure explained" },
+  { Icon: Webhook, label: "Free plan, no card" },
 ];
 
 /** Homepage hero: copy renders immediately; the API-flow illustration animates beside it. */
@@ -23,21 +24,20 @@ export function HomeHero() {
         <div className="max-w-[600px]">
           <p className="hero-chip hero-rise inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-white/85">
             <span className="flow-live relative inline-block size-2 rounded-full bg-[#33d9a6] text-[#33d9a6]" />
-            Live checks · response validation · client reports
+            Built for agencies · plain-English alerts · client reports
           </p>
           <h1
-            className="hero-rise mt-6 text-[40px] font-semibold leading-[1.04] tracking-[-0.03em] sm:text-[54px] lg:text-[60px]"
+            className="hero-rise mt-6 text-[36px] font-semibold leading-[1.06] tracking-[-0.03em] sm:text-[48px] lg:text-[54px]"
             style={{ animationDelay: "80ms" }}
           >
-            Every client API.
-            <br />
-            <span className="hero-title-gradient">One reliability dashboard.</span>
+            Know the moment any client API breaks,{" "}
+            <span className="hero-title-gradient">and exactly why, in plain English.</span>
           </h1>
           <p
             className="hero-rise mt-6 max-w-[520px] text-[16px] leading-relaxed text-white/70 sm:text-[18px]"
             style={{ animationDelay: "160ms" }}
           >
-            Monitor API uptime, validate responses and detect breaking changes across all your client projects from one place.
+            Import your Postman, OpenAPI or cURL files, and {SITE.name} watches every client&apos;s APIs around the clock. When one fails, you get the reason, whose side it is on and what to do, in words your whole team understands.
           </p>
           <div className="hero-rise mt-9 flex flex-col gap-3 sm:flex-row" style={{ animationDelay: "240ms" }}>
             <Link

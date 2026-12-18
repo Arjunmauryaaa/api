@@ -1,4 +1,6 @@
 "use client";
+import { ByViewMode } from "@/components/app/view-mode";
+import { SimpleApis } from "@/components/app/simple/apis";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -20,7 +22,7 @@ import { MonitorsTable } from "@/components/app/monitoring/tables";
 const FILTER_KEYS = ["client_id", "project_id", "environment", "status", "kind", "q"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string>;
 
-export default function MonitorsPage() {
+function DetailedMonitorsPage() {
   return (
     <Suspense fallback={<SkeletonRows rows={6} cols={6} />}>
       <MonitorsView />
@@ -285,4 +287,9 @@ function MoveForm({ onClose, onMove }: { onClose: () => void; onMove: (projectId
       </div>
     </form>
   );
+}
+
+/** Simple mode (plain-English) by default; the full technical page in Detailed mode. */
+export default function MonitorsPage() {
+  return <ByViewMode simple={<SimpleApis />} detailed={<DetailedMonitorsPage />} />;
 }

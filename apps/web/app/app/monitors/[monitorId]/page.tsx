@@ -1,11 +1,14 @@
 "use client";
+import { ByViewMode } from "@/components/app/view-mode";
+import { SimpleMonitor } from "@/components/app/simple/monitor";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AlertOctagon, Archive, ArrowRight, Pause, Pencil, Play, Zap } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError, useApi } from "@/lib/api";
 import { fmtDateTime, fmtInterval, fmtMs, fmtPct, timeAgo } from "@/lib/format";
-import type { CheckResult, MonitorDetail, Stats } from "@/lib/types";
+import type { CheckResult, MonitorDetail, MonitorFailureInfo, Stats } from "@/lib/types";
+import { WhyFailingPanel } from "@/components/app/monitoring/diagnosis";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { MethodTag, StatusBadge, StatusDot, Tag } from "@/components/ui/status";
 import { useToast } from "@/components/ui/toast";
@@ -18,20 +21,21 @@ import { ResponsesTab } from "@/components/app/monitoring/monitor-detail/respons
 import { SettingsTab } from "@/components/app/monitoring/monitor-detail/settings-tab";
 import { ValidationTab } from "@/components/app/monitoring/monitor-detail/validation-tab";
 import { MonitorAnalyticsTab } from "@/components/app/analytics/monitor-analytics";
-import { NeedsCredentialsCallout } from "@/components/app/import/needs-credentials";
+import { NeedsCredentialsCallout, SetupStepNote } from "@/components/app/import/needs-credentials";
 
 type TabId = "overview" | "analytics" | "history" | "validation" | "responses" | "settings";
 const RANGE_LABEL: Record<RangeValue, string> = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "90d": "90 days" };
 
-export default function MonitorDetailPage() {
+function DetailedMonitorDetailPage() {
   const { monitorId } = useParams<{ monitorId: string }>();
   const router = useRouter();
   const toast = useToast();
   const { can } = useSession();
   // `?tab=analytics` deep-links into the analytics tab (from /app/analytics lists).
-  const [tab, setTab] = useState<TabId>(() =>
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "analytics" ? "analytics" : "overview",
-  );
+  const [tab, setTab] = useState<TabId>(() => {
+    const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+    return t && ["analytics", "history", "validation", "responses", "settings"].includes(t) ? (t as TabId) : "overview";
+  });
   const [range, setRange] = useState<RangeValue>("24h");
   const [busy, setBusy] = useState<null | "pause" | "resume" | "run">(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -202,9 +206,14 @@ export default function MonitorDetailPage() {
         </div>
       )}
 
-      {m.setup_state === "needs_credentials" && (
+      {m.setup_state && m.setup_state !== "ready" && (
         <div className="mb-5">
           <NeedsCredentialsCallout monitor={m} />
+        </div>
+      )}
+      {m.setup_step && (
+        <div className="mb-5">
+          <SetupStepNote monitor={m} />
         </div>
       )}
 
@@ -224,6 +233,8 @@ export default function MonitorDetailPage() {
           </ButtonLink>
         </div>
       )}
+
+      <WhyFailingPanel lastFailure={(m as MonitorDetail & MonitorFailureInfo).last_failure} onEditChecks={canManage ? () => setTab("settings") : undefined} />
 
       <StatRow className="mb-6">
         <Stat label="Current status" value={<StatusBadge status={m.status} className="font-sans text-[13px]" />} sub={m.consecutive_failures > 0 ? `${m.consecutive_failures} consecutive failure${m.consecutive_failures === 1 ? "" : "s"}` : m.last_error ?? undefined} />
@@ -305,4 +316,9 @@ export default function MonitorDetailPage() {
       />
     </div>
   );
+}
+
+/** Simple mode (plain-English) by default; the full technical page in Detailed mode. */
+export default function MonitorDetailPage() {
+  return <ByViewMode simple={<SimpleMonitor />} detailed={<DetailedMonitorDetailPage />} />;
 }

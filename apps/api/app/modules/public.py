@@ -76,7 +76,8 @@ class ContactIn(Schema):
 def contact(body: ContactIn, request: Request, db: Session = Depends(get_db)):
     limit(request, "contact", 5, 3600)
     s = get_settings()
-    to = s.email_from.split("<")[-1].rstrip(">") if "<" in s.email_from else s.email_from
+    sender = s.email_from.split("<")[-1].rstrip(">") if "<" in s.email_from else s.email_from
+    to = s.support_email.strip() or sender  # SUPPORT_EMAIL: the inbox that receives contact-form messages
     send_email(
         db,
         to,

@@ -1,10 +1,10 @@
-import { Briefcase, Rocket, User } from "lucide-react";
+import { Briefcase, ClipboardList, Rocket, User } from "lucide-react";
 
 /** Shared (server + client) navigation data. */
 export const SOLUTIONS = [
   {
     href: "/solutions/software-agencies",
-    label: "Software agencies",
+    label: "Agencies",
     desc: "Every client's APIs in one workspace, with reports you can share.",
     Icon: Briefcase,
   },
@@ -16,8 +16,14 @@ export const SOLUTIONS = [
   },
   {
     href: "/solutions/saas-startups",
-    label: "SaaS startups",
+    label: "SaaS teams",
     desc: "Catch failing endpoints and contract changes before customers do.",
     Icon: Rocket,
+  },
+  {
+    href: "/solutions/project-managers",
+    label: "Project managers & BAs",
+    desc: "Know which client API is broken and why, without reading code.",
+    Icon: ClipboardList,
   },
 ] as const;

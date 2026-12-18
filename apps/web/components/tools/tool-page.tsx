@@ -6,7 +6,8 @@ import { Container } from "@/components/marketing/container";
 import { DotPattern } from "@/components/marketing/page-hero";
 import { Prose } from "@/components/marketing/prose";
 import { getTool, PRIVACY_LABEL, TOOL_CATEGORIES, type ToolPrivacy, type ToolSlug } from "@/lib/tools/registry";
-import { pageMetadata } from "@/lib/seo";
+import { absUrl, pageMetadata } from "@/lib/seo";
+import { JsonLd } from "@/components/marketing/json-ld";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { ToolIconTile, toolAccent } from "./tool-icons";
@@ -29,6 +30,30 @@ export function PrivacyLabel({ privacy, className }: { privacy: ToolPrivacy; cla
       <Icon className="size-3.5" aria-hidden />
       {PRIVACY_LABEL[privacy]}
     </span>
+  );
+}
+
+/** Soft, non-blocking CTA under every tool: the tool stays free; this only offers the next step. */
+function MonitorCta() {
+  return (
+    <aside
+      aria-label="Monitor this API"
+      className="mt-5 flex flex-col gap-3 rounded-[12px] border border-[#d9e0f7] bg-accent-soft/60 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <p className="flex items-start gap-2.5 text-[14px] leading-relaxed text-ink">
+        <Radar className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
+        <span>
+          <span className="font-semibold">Monitor this API 24/7 free.</span>{" "}
+          <span className="text-muted">We check it every few minutes and explain any failure in plain English. No card needed.</span>
+        </span>
+      </p>
+      <Link
+        href="/signup"
+        className="inline-flex shrink-0 items-center gap-1 self-start text-[14px] font-medium text-accent hover:text-accent-hover sm:self-auto"
+      >
+        Start monitoring <ArrowRight className="size-4" aria-hidden />
+      </Link>
+    </aside>
   );
 }
 
@@ -75,6 +100,19 @@ export function ToolPage({
 
   return (
     <div className="bg-bg">
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "WebApplication",
+          name: tool.name,
+          url: absUrl(`/tools/${slug}`),
+          description: tool.description,
+          applicationCategory: "DeveloperApplication",
+          operatingSystem: "Web",
+          isAccessibleForFree: true,
+          offers: { "@type": "Offer", price: "0", priceCurrency: "INR" },
+        }}
+      />
       {/* Hero */}
       <header className="relative overflow-hidden border-b border-line bg-bg">
         <DotPattern />
@@ -128,6 +166,7 @@ export function ToolPage({
         <section id="tool" aria-label={`${tool.name} tool`} className="scroll-mt-20">
           {children}
         </section>
+        <MonitorCta />
       </Container>
 
       {/* Explanation + sidebar */}

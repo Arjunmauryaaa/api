@@ -111,6 +111,20 @@ def _num(v: Any) -> float | None:
     return None
 
 
+def describe_value(v: Any) -> str:
+    """e.g. 'string "34"', 'number 12', 'null', 'array (3 items)'."""
+    t = json_type(v)
+    if t in ("integer", "number"):
+        return f"number {_short(v)}"
+    if t == "null":
+        return "null"
+    if t == "array":
+        return f"array ({len(v)} item{'s' if len(v) != 1 else ''})"
+    if t == "object":
+        return f"object ({len(v)} field{'s' if len(v) != 1 else ''})"
+    return f"{t} {_short(v)}"
+
+
 def _short(v: Any) -> str:
     s = json.dumps(v, default=str) if not isinstance(v, str) else json.dumps(v)
     return s if len(s) <= 120 else s[:117] + "..."
@@ -131,7 +145,16 @@ def evaluate_assertion(doc: Any, headers: dict[str, str], a: dict[str, Any]) -> 
         label = path or "$"
 
     def fail(message: str) -> dict[str, Any]:
-        return {"rule": "assertion", "source": source, "path": path, "operator": op, "message": message}
+        # expected / actual are structured facts for the failure diagnosis
+        return {
+            "rule": "assertion",
+            "source": source,
+            "path": path,
+            "operator": op,
+            "message": message,
+            "expected": exp,
+            "actual": "missing" if value is _MISSING else describe_value(value),
+        }
 
     if op == "exists":
         return None if value is not _MISSING else fail(f"Missing field: {label}")
@@ -272,7 +295,8 @@ def compare_shapes(baseline: dict[str, str], current: dict[str, str]) -> list[di
             parent = path.rsplit(".", 1)[0] if "." in path else None
             if parent and parent in baseline and parent not in current:
                 continue
-            changes.append({"kind": "removed", "path": path, "severity": "breaking", "message": f"Field removed: {path}"})
+            changes.append({"kind": "removed", "path": path, "severity": "breaking", "message": f"Field removed: {path}",
+                            "from": btype, "to": None})
         elif current[path] != btype:
             ctype = current[path]
             if frozenset({btype, ctype}) in _COMPATIBLE:
@@ -282,7 +306,8 @@ def compare_shapes(baseline: dict[str, str], current: dict[str, str]) -> list[di
             else:
                 sev = "breaking"
             changes.append(
-                {"kind": "type_changed", "path": path, "severity": sev, "message": f"{path}: {btype} → {ctype}"}
+                {"kind": "type_changed", "path": path, "severity": sev, "message": f"{path}: {btype} → {ctype}",
+                 "from": btype, "to": ctype}
             )
     for path in current:
         if path not in baseline:
@@ -290,7 +315,8 @@ def compare_shapes(baseline: dict[str, str], current: dict[str, str]) -> list[di
             if parent and parent in current and parent not in baseline:
                 continue
             changes.append(
-                {"kind": "added", "path": path, "severity": "informational", "message": f"Field added: {path}"}
+                {"kind": "added", "path": path, "severity": "informational", "message": f"Field added: {path}",
+                 "from": None, "to": current[path]}
             )
     return changes
 
@@ -358,16 +384,20 @@ def evaluate(
                 {
                     "rule": "status",
                     "message": f"Expected HTTP {', '.join(map(str, exp.expected_statuses))}, got {status_code}",
+                    "expected": list(exp.expected_statuses),
+                    "actual": status_code,
                 }
             )
     elif status_code is None or not (200 <= status_code < 300):
-        failures.append({"rule": "status", "message": f"Expected a 2xx status, got {status_code}"})
+        failures.append({"rule": "status", "message": f"Expected a 2xx status, got {status_code}", "expected": "2xx",
+                         "actual": status_code})
 
     # 2. content type
     ctype = headers.get("content-type", "")
     if exp.expected_content_type and exp.expected_content_type.lower() not in ctype.lower():
         failures.append(
-            {"rule": "content_type", "message": f"Expected content type {exp.expected_content_type}, got {ctype or 'none'}"}
+            {"rule": "content_type", "message": f"Expected content type {exp.expected_content_type}, got {ctype or 'none'}",
+             "expected": exp.expected_content_type, "actual": ctype or "none"}
         )
 
     # 3. parse JSON when needed
@@ -385,9 +415,14 @@ def evaluate(
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             if needs_json or "json" in ctype.lower():
                 hint = " (response was truncated)" if truncated else ""
-                failures.append({"rule": "json", "message": f"Response is not valid JSON{hint}: {str(e)[:120]}"})
+                fail_j: dict[str, Any] = {"rule": "json", "message": f"Response is not valid JSON{hint}: {str(e)[:120]}"}
+                if isinstance(e, json.JSONDecodeError):
+                    fail_j.update({"line": e.lineno, "column": e.colno, "error": e.msg})
+                if truncated:
+                    fail_j["truncated"] = True
+                failures.append(fail_j)
     elif needs_json and not body:
-        failures.append({"rule": "json", "message": "Response body is empty; JSON was expected"})
+        failures.append({"rule": "json", "message": "Response body is empty; JSON was expected", "empty": True})
 
     # 4. schema + assertions
     if parsed:

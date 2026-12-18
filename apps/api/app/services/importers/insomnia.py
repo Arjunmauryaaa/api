@@ -1,11 +1,13 @@
 """Insomnia v4 export (JSON or YAML)."""
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from app.services.importers.base import AuthScheme, EndpointCandidate, ParseResult, origin_of, slug, split_headers, substitute
+from app.services.importers.base import VAR_RE, AuthScheme, EndpointCandidate, ParseResult, origin_of, slug, split_headers, substitute
+from app.services.importers.chaining import insomnia_response_tags
 
 _INSOMNIA_VAR = re.compile(r"\{\{\s*_\.([A-Za-z0-9_.-]+)\s*\}\}")
 _TAG = re.compile(r"\{%.*?%\}")
@@ -52,6 +54,17 @@ def _scheme(auth: Any, sid: str, source: str) -> tuple[AuthScheme, dict[str, str
 
 def parse(doc: dict[str, Any]) -> ParseResult:
     resources = [r for r in doc.get("resources") or [] if isinstance(r, dict)]
+    # Response chaining tags ({% response 'body', 'req_x', '$.data.id' %}) -> {{resp_var}} + a producer rule.
+    raw = json.dumps(resources)
+    chained: dict[str, list[dict[str, Any]]] = {}
+    for tag, source, req_id, path in insomnia_response_tags(raw):
+        last = re.sub(r"[^A-Za-z0-9]+", "_", (path.split(".")[-1] if source == "body" else path)).strip("_").lower() or "value"
+        var = f"{last}_from_{re.sub(r'[^A-Za-z0-9]', '', req_id)[-6:]}"
+        rule = {"var": var, "source": source, "scope": "request", **({"path": path} if source == "body" else {"header": path})}
+        if rule not in chained.setdefault(req_id, []):
+            chained[req_id].append(rule)
+        raw = raw.replace(tag, "{{" + var + "}}")
+    resources = json.loads(raw)
     by_id = {r.get("_id"): r for r in resources}
     ws = next((r for r in resources if r.get("_type") == "workspace"), None)
     result = ParseResult(format="insomnia", title=str((ws or {}).get("name") or "Insomnia export")[:200])
@@ -125,7 +138,10 @@ def parse(doc: dict[str, Any]) -> ParseResult:
             filled = {k: substitute(v, values) or "" for k, v in secret.items()}
             has = any(filled.get(k) and "{{" not in filled[k] for k in ("token", "api_key", "password"))
             sid = result.add_scheme(scheme, secret if has else None)
+            if not has and any(VAR_RE.search(v or "") for v in secret.values()):
+                result.secrets.setdefault("auth_templates", {})[sid] = secret
             cand.auth_scheme_id, cand.auth_type, cand.auth_source = sid, scheme.type, scheme.source
+            cand.auth_templates = [t for t in secret.values() if isinstance(t, str) and VAR_RE.fullmatch(t.strip())]
             for tmpl in secret.values():
                 for var in re.findall(r"\{\{\s*([^{}\s]+?)\s*\}\}", tmpl or ""):
                     result.add_var(var, None, secret=True, source="sign-in")
@@ -134,6 +150,7 @@ def parse(doc: dict[str, Any]) -> ParseResult:
             cand.warnings.append(f"Uses a sign-in method ({eff[0].get('type')}) Pulseboard can't send automatically.")
         headers = [(str(h.get("name") or ""), _norm(h.get("value"))) for h in r.get("headers") or [] if isinstance(h, dict) and not h.get("disabled")]
         split_headers(headers, result, cand, "request header", cand.key)
+        cand.produces = list(chained.get(r.get("_id"), []))
         origin = origin_of(substitute(url, values) or "")
         if origin:
             cand.base_url = origin

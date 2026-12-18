@@ -39,6 +39,22 @@ class User(IdMixin, TimestampMixin, Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     timezone: Mapped[str] = mapped_column(String(64), default="UTC", nullable=False)
     last_workspace_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    # Two-factor auth (TOTP). Secret is Fernet-encrypted; enabled_at NULL with a secret = setup pending.
+    totp_secret_encrypted: Mapped[str | None] = mapped_column(Text)
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # blocks reuse of an accepted code
+    # Account deletion: soft delete, then the worker purges after purge_after.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserRecoveryCode(IdMixin, TimestampMixin, Base):
+    """One-time 2FA recovery codes, stored as SHA-256 hashes."""
+
+    __tablename__ = "user_recovery_codes"
+    user_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class UserSession(IdMixin, TimestampMixin, Base):
@@ -84,6 +100,9 @@ class Workspace(IdMixin, TimestampMixin, Base):
     # Privacy default: keep only status, timings and JSON shape. Bodies are retained only when enabled.
     retain_response_bodies: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="SET NULL"))
+    # Soft delete: hidden immediately, purged by the worker after purge_after.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class WorkspaceMember(IdMixin, TimestampMixin, Base):
@@ -174,7 +193,8 @@ class Monitor(IdMixin, TimestampMixin, Base):
     baseline_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     change_policy: Mapped[str] = mapped_column(String(16), default="warn", nullable=False)  # ignore|warn|fail
     # incident policy
-    failure_threshold: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
+    # failed checks in a row before an incident; with confirm_failures the first failure is always re-checked first
+    failure_threshold: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     degraded_creates_incident: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notification_channel_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     # live state
@@ -194,6 +214,21 @@ class Monitor(IdMixin, TimestampMixin, Base):
     setup_note: Mapped[str | None] = mapped_column(Text)
     # which sign-in is missing: {"type", "header_name", "label", "scheme_key", "requested_to", "requested_at"}
     setup_auth: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # optional request run before every check (e.g. sign in) whose response values are injected
+    # into this check only: public part (name, method, url, extract rules) + encrypted full request
+    setup_step: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    setup_step_encrypted: Mapped[str | None] = mapped_column(Text)
+    # trustworthy alerts: a failure is re-checked (from another location when one is healthy) before alerting
+    confirm_failures: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"), nullable=False)
+    confirm_pending_result_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT)  # failed result awaiting its re-check
+    confirm_pending_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirm_region: Mapped[str | None] = mapped_column(String(64))  # where the re-check should run (None = anywhere)
+    flaky_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    last_flaky_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # third-party dependency monitors: key into app/services/dependencies.py CATALOG
+    dependency_key: Mapped[str | None] = mapped_column(String(48))
+    # write requests (POST/PUT/PATCH/DELETE) only run on a schedule after an explicit confirmation
+    allow_writes: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
 
 
 class MonitorCredential(IdMixin, TimestampMixin, Base):
@@ -258,6 +293,12 @@ class MonitorResult(IdMixin, Base):
     change_severity: Mapped[str | None] = mapped_column(String(16))  # none|informational|warning|breaking
     changes: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, nullable=False)
     region: Mapped[str] = mapped_column(String(64), default="primary", nullable=False)
+    # failure confirmation: pending (awaiting re-check) | confirmed | flaky (first try failed, re-check passed)
+    # | recovered (this is the passing re-check); confirmation_region = where the re-check ran
+    confirmation: Mapped[str | None] = mapped_column(String(16))
+    confirmation_region: Mapped[str | None] = mapped_column(String(64))
+    # exact failure diagnosis for non-up results (see app/services/diagnosis.py); null for up / older rows
+    diagnosis: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class MonitorResponseSample(IdMixin, Base):
@@ -296,6 +337,7 @@ class ScheduledJob(IdMixin, TimestampMixin, Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
+    region: Mapped[str | None] = mapped_column(String(64))  # only a worker in this check location may claim it
 
 
 class WorkerHeartbeat(Base):
@@ -305,6 +347,7 @@ class WorkerHeartbeat(Base):
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     jobs_processed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    region: Mapped[str] = mapped_column(String(64), default="primary", server_default="primary", nullable=False)
 
 
 # ============================== incidents ==============================
@@ -337,6 +380,9 @@ class Incident(IdMixin, TimestampMixin, Base):
     last_failure_reason: Mapped[str | None] = mapped_column(Text)
     failed_rules: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, nullable=False)
     resolution_note: Mapped[str | None] = mapped_column(Text)
+    # diagnosis of the result that opened the incident, and of the latest failed check
+    root_cause: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    latest_cause: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class IncidentEvent(IdMixin, TimestampMixin, Base):
@@ -346,6 +392,7 @@ class IncidentEvent(IdMixin, TimestampMixin, Base):
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="SET NULL"))
+    data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # e.g. {"cause": diagnosis summary}
 
 
 class IncidentComment(IdMixin, TimestampMixin, Base):
@@ -431,6 +478,14 @@ class Subscription(IdMixin, TimestampMixin, Base):
     grace_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     provider: Mapped[str | None] = mapped_column(String(32))
     provider_subscription_id: Mapped[str | None] = mapped_column(String(120))
+    provider_customer_id: Mapped[str | None] = mapped_column(String(120))
+    # created-time of the newest provider event applied; older (out-of-order) events don't change state
+    last_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # a downgrade (or annual -> monthly) waits for the end of the paid period
+    pending_plan_code: Mapped[str | None] = mapped_column(String(32))
+    pending_billing_cycle: Mapped[str | None] = mapped_column(String(16))
+    # invoice recipient: {"name","email","address","country","tax_id"} (tax_id = GSTIN / VAT number)
+    billing_profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -443,6 +498,9 @@ class CheckoutSession(IdMixin, TimestampMixin, Base):
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)  # open|completed|failed|expired
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="SET NULL"))
+    provider: Mapped[str | None] = mapped_column(String(32))
+    provider_session_id: Mapped[str | None] = mapped_column(String(200))
+    credit_amount: Mapped[int | None] = mapped_column(Integer)  # unused time on the old plan, minor units
 
 
 class PaymentEvent(IdMixin, TimestampMixin, Base):
@@ -464,6 +522,10 @@ class Invoice(IdMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # paid|failed|refunded
     period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # provider's invoice/payment id + status: the same provider invoice is recorded once
+    provider_invoice_key: Mapped[str | None] = mapped_column(String(160), unique=True)
+    billing_details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # billing profile snapshot
+    receipt_url: Mapped[str | None] = mapped_column(String(1000))  # provider-hosted invoice/receipt
 
 
 # ============================== audit ==============================
@@ -505,6 +567,120 @@ class AppMeta(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RateLimitCounter(Base):
+    """Fixed-window rate-limit counters shared by every API instance (RATE_LIMIT_BACKEND=postgres)."""
+
+    __tablename__ = "rate_limit_counters"
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    window_start: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+# ============================== agency: client status pages + scheduled reports ==============================
+class StatusPage(IdMixin, TimestampMixin, Base):
+    """One public, white-label status page per client (served at /s/<slug> or a verified custom domain)."""
+
+    __tablename__ = "status_pages"
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDT, ForeignKey("clients.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    slug: Mapped[str] = mapped_column(String(60), unique=True, nullable=False)
+    title: Mapped[str | None] = mapped_column(String(160))
+    intro: Mapped[str | None] = mapped_column(Text)
+    brand_color: Mapped[str | None] = mapped_column(String(16))
+    logo_url: Mapped[str | None] = mapped_column(String(500))
+    show_powered_by: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # [{"monitor_id", "name", "description", "visible", "position"}]: public names chosen by the agency
+    components: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, nullable=False)
+    custom_domain: Mapped[str | None] = mapped_column(String(253), unique=True)
+    domain_token: Mapped[str | None] = mapped_column(String(64))
+    domain_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    domain_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    domain_error: Mapped[str | None] = mapped_column(String(300))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class StatusPageUpdate(IdMixin, TimestampMixin, Base):
+    """A public update posted by the agency (Investigating / Identified / Monitoring / Resolved)."""
+
+    __tablename__ = "status_page_updates"
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    status_page_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDT, ForeignKey("status_pages.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    incident_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("incidents.id", ondelete="SET NULL"))
+    thread_id: Mapped[uuid.UUID] = mapped_column(UUIDT, nullable=False, index=True)  # incident id, or a notice id
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # investigating|identified|monitoring|resolved
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="SET NULL"))
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StatusPageSubscriber(IdMixin, TimestampMixin, Base):
+    __tablename__ = "status_page_subscribers"
+    __table_args__ = (UniqueConstraint("status_page_id", "email", name="uq_status_subscriber_page_email"),)
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    status_page_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDT, ForeignKey("status_pages.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    confirm_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StatusPageNotice(IdMixin, TimestampMixin, Base):
+    """Dedupe ledger for automatic subscriber emails (problem started / fixed)."""
+
+    __tablename__ = "status_page_notices"
+    __table_args__ = (UniqueConstraint("status_page_id", "key", name="uq_status_notice_page_key"),)
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    status_page_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDT, ForeignKey("status_pages.id", ondelete="CASCADE"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(120), nullable=False)
+
+
+class ClientReportSchedule(IdMixin, TimestampMixin, Base):
+    """Automatic weekly / monthly reliability report emailed to a client's contacts by the worker."""
+
+    __tablename__ = "client_report_schedules"
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        UUIDT, ForeignKey("clients.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    frequency: Mapped[str] = mapped_column(String(8), default="monthly", nullable=False)  # weekly|monthly
+    day: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # weekly: 0=Mon..6; monthly: 1..28
+    recipients: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_report_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("reports.id", ondelete="SET NULL"))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ApiKey(IdMixin, TimestampMixin, Base):
+    """Workspace API key (e.g. for CI). Only a SHA-256 hash is stored; the full key is shown once at creation."""
+
+    __tablename__ = "api_keys"
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)  # first characters, safe to display
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    scopes: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("projects.id", ondelete="CASCADE"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="SET NULL"))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 _ = Float  # reserved for future numeric metrics

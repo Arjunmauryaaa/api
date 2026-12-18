@@ -466,6 +466,7 @@ def main() -> None:
                         method=method, headers=[{"name": "Accept", "value": "application/json"}],
                         body=json.dumps({"demo": True}) if method == "POST" else None,
                         body_content_type="application/json" if method == "POST" else None,
+                        allow_writes=method == "POST",  # demo: built by hand, confirmed
                         expected_statuses=expected, expected_content_type="application/json", max_response_ms=maxms,
                         baseline_enabled=key in (BREAKING[0], WARNING[0]), change_policy="warn", failure_threshold=2,
                         interval_seconds=STEP, is_paused=True, created_by=user.id, created_at=now - timedelta(days=DAYS + 1),

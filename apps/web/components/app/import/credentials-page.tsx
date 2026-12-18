@@ -1,5 +1,6 @@
 "use client";
-/** Developer landing page from the hand-off email: fill one value per sign-in method for many monitors at once. */
+/** "Complete setup": landing page from the hand-off email. Fill one sign-in value (and any missing IDs)
+ *  for many waiting monitors at once; they start as soon as nothing is missing. */
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -16,12 +17,20 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { MethodTag } from "@/components/ui/status";
 import { useToast } from "@/components/ui/toast";
+import { humanizeVar } from "@/lib/imports";
 import { AuthIcon, Chip } from "./shared";
 
 type Pending = MonitorSummary & {
   setup_state?: string;
   setup_note?: string | null;
-  setup_auth?: { type: string; header_name?: string | null; label?: string | null; requested_to?: string[]; requested_at?: string } | null;
+  setup_auth?: {
+    type?: string;
+    header_name?: string | null;
+    label?: string | null;
+    requested_to?: string[];
+    requested_at?: string;
+    needs_values?: string[];
+  } | null;
 };
 
 export function CredentialsPage() {
@@ -31,7 +40,7 @@ export function CredentialsPage() {
   const ids = useMemo(() => new Set((params.get("ids") ?? "").split(",").filter(Boolean)), [params]);
   const [showAll, setShowAll] = useState(false);
   const [started, setStarted] = useState<string[]>([]);
-  const pending = useApi<Pending[]>("/monitors", { setup_state: "needs_credentials", page_size: 200 });
+  const pending = useApi<Pending[]>("/monitors", { setup_state: "needs_setup", page_size: 200 });
   const live = useApi<Pending[]>(started.length ? "/monitors" : null, { page_size: 200 }, { refreshMs: 3000 });
 
   useEffect(() => {
@@ -42,8 +51,8 @@ export function CredentialsPage() {
   const groups = useMemo(() => {
     const g = new Map<string, Pending[]>();
     for (const m of rows) {
-      const a = m.setup_auth ?? { type: "bearer" };
-      const k = `${a.type}|${a.header_name ?? ""}`;
+      const a = m.setup_auth ?? (m.setup_state === "needs_credentials" ? { type: "bearer" } : {});
+      const k = `${(a.needs_values ?? []).join(",")}|${a.type ?? ""}|${a.header_name ?? ""}`;
       g.set(k, [...(g.get(k) ?? []), m]);
     }
     return Array.from(g.entries());
@@ -53,9 +62,9 @@ export function CredentialsPage() {
   if (!can("manage")) {
     return (
       <>
-        <PageHeader title="Add credentials" back={{ href: "/app/monitors", label: "Monitors" }} />
+        <PageHeader title="Complete setup" back={{ href: "/app/monitors", label: "Monitors" }} />
         <Card>
-          <EmptyState icon={Lock} title="Admins add credentials" description="Ask a workspace owner to make you an admin, then open this link again." />
+          <EmptyState icon={Lock} title="Admins complete setup" description="Ask a workspace owner to make you an admin, then open this link again." />
         </Card>
       </>
     );
@@ -64,8 +73,8 @@ export function CredentialsPage() {
   return (
     <>
       <PageHeader
-        title="Add credentials"
-        description="These monitors were set up by a teammate and are waiting for sign-in details. Values are encrypted and never shown again; monitoring starts as soon as you save."
+        title="Complete setup"
+        description="These monitors were imported by a teammate and are waiting for a few details: sign-in values or IDs. Secrets are encrypted and never shown again; monitoring starts as soon as you save."
         back={{ href: "/app/monitors", label: "Monitors" }}
       />
       {started.length > 0 && <StartedPanel ids={started} live={live.data} />}
@@ -81,8 +90,8 @@ export function CredentialsPage() {
         <Card>
           <EmptyState
             icon={ShieldCheck}
-            title={started.length ? "All done" : "Nothing is waiting for credentials"}
-            description={started.length ? "Every monitor here has what it needs." : "When someone asks for sign-in details, they appear here."}
+            title={started.length ? "All done" : "Nothing is waiting for details"}
+            description={started.length ? "Every monitor here has what it needs." : "Imported monitors that need sign-in details or IDs appear here."}
             action={<ButtonLink href="/app/monitors" variant="secondary">Go to monitors</ButtonLink>}
           />
         </Card>
@@ -115,25 +124,36 @@ export function CredentialsPage() {
 function GroupForm({ list, onSaved }: { list: Pending[]; onSaved: (ids: string[]) => void }) {
   const toast = useToast();
   const reduce = useReducedMotion();
-  const a = list[0].setup_auth ?? { type: "bearer" };
+  const a = list[0].setup_auth ?? (list[0].setup_state === "needs_credentials" ? { type: "bearer" } : {});
+  const needVals = a.needs_values ?? [];
   const [checked, setChecked] = useState<Set<string>>(() => new Set(list.map((m) => m.id)));
   const [v, setV] = useState({ token: "", username: "", password: "", api_key: "" });
+  const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const label = a.label ?? (a.type === "bearer" ? "Access token" : a.type === "basic" ? "Username and password" : `API key (${a.header_name ?? "X-API-Key"})`);
-  const filled = a.type === "bearer" ? !!v.token.trim() : a.type === "basic" ? !!v.username.trim() && !!v.password : !!v.api_key.trim();
+  const credLabel = a.type ? (a.label ?? (a.type === "bearer" ? "Access token" : a.type === "basic" ? "Username and password" : `API key (${a.header_name ?? "X-API-Key"})`)) : null;
+  const label = [needVals.length ? needVals.map(humanizeVar).join(", ") : null, credLabel].filter(Boolean).join(" + ");
+  const credFilled = !a.type || (a.type === "bearer" ? !!v.token.trim() : a.type === "basic" ? !!v.username.trim() && !!v.password : !!v.api_key.trim());
+  const valsFilled = needVals.every((n) => (vals[n] ?? "").trim());
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!filled) return setError(new Error("Enter the value first."));
+    if (!credFilled || !valsFilled) return setError(new Error("Fill in every field first."));
     if (!checked.size) return setError(new Error("Tick at least one monitor."));
     setBusy(true);
     setError(null);
     try {
-      const auth =
-        a.type === "bearer" ? { type: "bearer", token: v.token } : a.type === "basic" ? { type: "basic", username: v.username, password: v.password } : { type: "api_key", api_key: v.api_key, header_name: a.header_name ?? "X-API-Key" };
-      const r = await api<{ updated: number; started: number }>("/monitors/credentials/bulk", { body: { monitor_ids: Array.from(checked), auth } });
-      toast({ kind: "success", title: "Credentials saved", description: r.message });
+      const auth = !a.type
+        ? null
+        : a.type === "bearer"
+          ? { type: "bearer", token: v.token }
+          : a.type === "basic"
+            ? { type: "basic", username: v.username, password: v.password }
+            : { type: "api_key", api_key: v.api_key, header_name: a.header_name ?? "X-API-Key" };
+      const r = needVals.length
+        ? await api<{ updated: number; started: number }>("/monitors/setup/complete", { body: { monitor_ids: Array.from(checked), values: vals, auth } })
+        : await api<{ updated: number; started: number }>("/monitors/credentials/bulk", { body: { monitor_ids: Array.from(checked), auth } });
+      toast({ kind: "success", title: "Saved", description: r.message });
       onSaved(Array.from(checked));
     } catch (x) {
       setError(x);
@@ -151,12 +171,12 @@ function GroupForm({ list, onSaved }: { list: Pending[]; onSaved: (ids: string[]
     >
       <header className="flex items-start gap-3 border-b border-line px-4 py-3.5">
         <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-accent-soft text-accent">
-          <AuthIcon type={a.type} className="size-4" />
+          <AuthIcon type={a.type ?? "api_key"} className="size-4" />
         </span>
         <div className="min-w-0">
           <h2 className="text-[14.5px] font-semibold text-ink">{label}</h2>
           <p className="text-[12.5px] text-muted">
-            One value for {list.length} monitor{list.length === 1 ? "" : "s"}
+            {needVals.length ? "Fill once" : "One value"} for {list.length} monitor{list.length === 1 ? "" : "s"}
             {a.requested_to?.length ? ` · requested ${a.requested_at ? timeAgo(a.requested_at) : ""}` : ""}
           </p>
         </div>
@@ -183,7 +203,9 @@ function GroupForm({ list, onSaved }: { list: Pending[]; onSaved: (ids: string[]
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px] font-medium text-ink">{m.name}</span>
-                <span className="block truncate font-mono text-[11.5px] text-muted">{m.url}</span>
+                <span className="block truncate font-mono text-[11.5px] text-muted" title={m.url}>
+                  {m.url}
+                </span>
               </span>
               <span className="hidden text-[12px] text-muted sm:inline">
                 {m.client_name} / {m.project_name}
@@ -194,6 +216,11 @@ function GroupForm({ list, onSaved }: { list: Pending[]; onSaved: (ids: string[]
       </ul>
       <div className="flex flex-col gap-3 border-t border-line bg-[#fafbfd] px-4 py-3.5">
         <div className="grid gap-3 sm:grid-cols-2">
+          {needVals.map((n) => (
+            <Field key={n} label={humanizeVar(n)} hint="For example the ID of a record that exists in this environment.">
+              {(p) => <Input {...p} autoComplete="off" value={vals[n] ?? ""} onChange={(e) => setVals({ ...vals, [n]: e.target.value })} />}
+            </Field>
+          ))}
           {a.type === "bearer" && (
             <Field label="Access token" className="sm:col-span-2">
               {(p) => <Input {...p} type="password" autoComplete="off" value={v.token} onChange={(e) => setV({ ...v, token: e.target.value })} placeholder="Paste the token" />}

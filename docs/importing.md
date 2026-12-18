@@ -27,6 +27,15 @@ The limits are 5 MB per file and 500 endpoints per import. Import a large API on
 
 If an import is bigger than your plan allows, you can upgrade, or create the first N monitors now.
 
+## Values that are set while running (request chaining)
+
+Real collections often set values at runtime. For example, **Login** saves `token`, and **Create Group** saves `group_id` from its response. Pulseboard reads these test scripts: `pm.environment.set`, `pm.collectionVariables.set`, `postman.setEnvironmentVariable`, and the Insomnia response tags. It never asks you for these values.
+
+- **Run collection** (on the "Test & checks" step) sends each request once, in the right order, and passes the values along, just like Postman's runner. Reads run straight away. Anything that creates, changes or deletes data asks first, and deleting is off by default.
+- **Sign-in tokens never expire.** Monitors that need a token run the sign-in request before every check and use the fresh token for that check only. The token is never stored.
+- **IDs** captured during the run, such as a new group's ID, are kept as fixed values.
+- **Unknown values never block the import.** Those endpoints are created paused under **Needs details**. Anyone can finish them later from **Monitors → Complete setup**, or ask a developer.
+
 ## When you don't have the password or key
 
 Choose **Ask a developer**. The monitors are created **paused**, show a **Needs credentials** badge, and are never run. Pulseboard then emails an admin teammate a link to **Monitors → Add credentials**. They paste the token or key once, and every waiting monitor starts.

@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { GUIDES } from "@/lib/guides";
 import { TOOLS } from "@/lib/tools/registry";
 import { absUrl } from "@/lib/seo";
+import { COMPARE_REVIEWED, COMPETITORS } from "@/lib/compare";
 
 /** Public marketing pages, tools and guides only. /app, auth pages and /r/* are intentionally excluded. */
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -21,6 +22,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     page("/solutions/software-agencies", 0.7),
     page("/solutions/freelancers", 0.7),
     page("/solutions/saas-startups", 0.7),
+    page("/solutions/project-managers", 0.7),
+    page("/compare", 0.7, "monthly", new Date(`${COMPARE_REVIEWED}T00:00:00Z`)),
+    ...COMPETITORS.map((c) => page(`/compare/${c.slug}`, 0.6, "monthly", new Date(`${COMPARE_REVIEWED}T00:00:00Z`))),
     page("/tools", 0.9, "weekly"),
     ...TOOLS.map((t) => page(`/tools/${t.slug}`, 0.8)),
     page("/resources", 0.7, "weekly"),

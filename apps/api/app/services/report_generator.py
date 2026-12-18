@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.models import Client, Incident, Monitor, MonitorResult, Project, Report, Workspace
-from app.services.analytics import report_deep
+from app.services.analytics import Scope, downtime_spans, report_deep
 from app.services.entitlements import entitlements, has_feature
+from app.services.status_pages import public_reason
 
 
 def _iso(d: datetime | None) -> str | None:
@@ -27,8 +28,9 @@ def build_snapshot(db: Session, report: Report) -> dict[str, Any]:
         mon_stmt = mon_stmt.where(Monitor.client_id == report.client_id)
     if report.project_id:
         mon_stmt = mon_stmt.where(Monitor.project_id == report.project_id)
-    # include archived monitors only if they were alive during the period
-    monitors = [m for m in db.execute(mon_stmt).scalars() if m.archived_at is None or m.archived_at >= start]
+    # archived monitors are left out (they were removed from monitoring); only one archived after the
+    # period ended was still a live monitor for the whole period, so it stays in a historical report
+    monitors = [m for m in db.execute(mon_stmt).scalars() if m.archived_at is None or m.archived_at > end]
     ids = [m.id for m in monitors]
     projects = dict(db.execute(select(Project.id, Project.name).where(Project.workspace_id == ws.id)).all())
     clients = dict(db.execute(select(Client.id, Client.name).where(Client.workspace_id == ws.id)).all())
@@ -76,7 +78,8 @@ def build_snapshot(db: Session, report: Report) -> dict[str, Any]:
                 "started_at": _iso(i.started_at),
                 "resolved_at": _iso(i.resolved_at),
                 "duration_seconds": secs,
-                "reason": (i.last_failure_reason or "")[:200],
+                # client-safe: generic wording only (never hostnames or quoted API messages)
+                "reason": public_reason(i),
             }
         )
 
@@ -125,6 +128,11 @@ def build_snapshot(db: Session, report: Report) -> dict[str, Any]:
                 }
             )
 
+    spans = downtime_spans(db, Scope(ws_id=ws.id, client_id=report.client_id, project_id=report.project_id), start, end)
+    worst_down = max((v["downtime_seconds"] for k, v in spans.items() if k in set(ids)), default=0)
+    for row, m in zip(mon_rows, monitors):
+        row["downtime_seconds"] = spans.get(m.id, {}).get("downtime_seconds", 0)
+
     branded = has_feature(db, ws.id, "branded_reports")
     # Deep, client-safe analytics (aggregates only: no URLs, headers, credentials, bodies or error messages).
     try:
@@ -149,7 +157,10 @@ def build_snapshot(db: Session, report: Report) -> dict[str, Any]:
             "total_checks": tot_checks,
             "incidents": len(incidents),
             "resolved_incidents": sum(1 for i in incidents if i.status in ("resolved", "closed")),
-            "downtime_seconds": downtime,
+            # A-04: ONE downtime figure for the whole report: the worst API's downtime from spans of failed
+            # checks, the same number the SLA block uses. Incident durations are reported separately.
+            "downtime_seconds": worst_down,
+            "incident_time_seconds": downtime,
             "avg_latency_ms": round(lat_weighted / tot_checks) if tot_checks and with_lat else None,
             "validation_failures": tot_vf,
             "slowest_api": {"name": slowest["name"], "avg_latency_ms": slowest["avg_latency_ms"]} if slowest else None,
@@ -238,7 +249,7 @@ def render_pdf(data: dict[str, Any]) -> bytes:
         kpi("Overall uptime", up),
         kpi("Monitored APIs", str(s["monitors"])),
         kpi("Incidents", f"{s['incidents']} ({s['resolved_incidents']} resolved)"),
-        kpi("Total downtime", _fmt_dur(s["downtime_seconds"])),
+        kpi("Downtime (worst API)", _fmt_dur(s["downtime_seconds"])),
         kpi("Average response", lat),
     ]
     t = Table([kpis], colWidths=[(A4[0] - 36 * mm) / 5] * 5)
@@ -278,7 +289,7 @@ def render_pdf(data: dict[str, Any]) -> bytes:
             sla_line = (
                 f"<b>SLA target {sla['target_pct']:.2f}% · achieved {sla['achieved_pct']:.3f}% · {verdict}.</b> "
                 f"Allowed downtime for the period: {_fmt_dur(int(sla['allowed_downtime_seconds']))}; "
-                f"estimated downtime per API: {_fmt_dur(int(sla.get('actual_downtime_seconds') or 0))} "
+                f"downtime used (worst API): {_fmt_dur(int(sla.get('actual_downtime_seconds') or 0))} "
                 f"({sla.get('monitors_meeting_target', 0)} of {sla.get('monitors_total', 0)} APIs within budget)."
             )
         else:
@@ -327,8 +338,12 @@ def render_pdf(data: dict[str, Any]) -> bytes:
         bc.x, bc.y, bc.height, bc.width = 30, 20, 90, A4[0] - 36 * mm - 40
         vals = [x["uptime_pct"] if x["uptime_pct"] is not None else 0 for x in data["daily"]]
         bc.data = [vals]
-        lo = max(0, min(vals) - 1) if vals else 0
-        bc.valueAxis.valueMin = round(lo)
+        # A-13: the axis must include the lowest day, with steps aligned to the minimum
+        low = min(vals) if vals else 100
+        span = 100 - low
+        step = 1 if span < 4 else 2 if span < 8 else 5 if span < 20 else 10 if span < 50 else 20
+        bc.valueAxis.valueMin = max(0, int(low // step) * step - (step if low % step == 0 and low > 0 else 0))
+        bc.valueAxis.valueStep = step
         bc.valueAxis.valueMax = 100
         bc.valueAxis.labels.fontSize = 7
         bc.categoryAxis.categoryNames = [x["date"][5:] for x in data["daily"]]

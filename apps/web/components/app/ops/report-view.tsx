@@ -79,7 +79,7 @@ export function ReportView({ data, className }: { data: ReportData; className?: 
       <section aria-label="Summary" className="grid grid-cols-2 border-b border-line sm:grid-cols-3 lg:grid-cols-6 [&>*]:border-line max-lg:[&>*]:border-b lg:divide-x lg:divide-line">
         <Kpi label="Uptime" value={fmtPct(s.uptime_pct, 3)} tone={uptimeTone(s.uptime_pct)} />
         <Kpi label="Incidents" value={String(s.incidents)} sub={`${s.resolved_incidents} resolved`} />
-        <Kpi label="Downtime" value={humanDuration(s.downtime_seconds)} />
+        <Kpi label="Downtime (worst API)" value={humanDuration(s.downtime_seconds)} />
         <Kpi label="Avg response" value={fmtMs(s.avg_latency_ms)} />
         <Kpi label="Checks run" value={s.total_checks.toLocaleString()} sub={`${s.monitors} API${s.monitors === 1 ? "" : "s"}`} />
         <Kpi label="Validation failures" value={s.validation_failures.toLocaleString()} />

@@ -172,8 +172,8 @@ function PortfolioBody({ d, range }: { d: PortfolioAnalytics; range: string }) {
               </Link>
             }
           >
-            <div className="max-h-[340px] overflow-y-auto pr-1">
-              <IncidentFeed items={d.recent_incidents} />
+            <div>
+              <IncidentFeed items={d.recent_incidents?.slice(0, 6)} />
             </div>
           </ChartCard>
         </StaggerItem>

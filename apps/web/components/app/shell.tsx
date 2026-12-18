@@ -267,9 +267,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded focus:bg-surface focus:px-3 focus:py-2">
         Skip to content
       </a>
-      {/* Desktop sidebar */}
-      <aside className="side-surface relative hidden w-[248px] shrink-0 border-r border-white/[0.04] lg:block">
-        <div className="sticky top-0 flex h-screen flex-col">
+      {/* Desktop sidebar: fixed to the viewport so it always spans the full height; the spacer reserves its width. */}
+      <div aria-hidden className="hidden w-[248px] shrink-0 lg:block" />
+      <aside className="side-surface fixed inset-y-0 left-0 z-30 hidden w-[248px] border-r border-white/[0.04] lg:block">
+        <div className="flex h-full flex-col overflow-y-auto">
           <div className="flex h-16 items-center px-5">
             <Link href="/app/overview" aria-label="Overview"><Logo dark /></Link>
           </div>

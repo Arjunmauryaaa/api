@@ -4,6 +4,8 @@ const API_ORIGIN = process.env.API_ORIGIN ?? "http://127.0.0.1:8000";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Hide the floating Next.js dev badge (development only; never shown in production).
+  devIndicators: false,
   turbopack: {
     root: __dirname,
     rules: {

@@ -85,12 +85,12 @@ def pulseboard():
 
 function Code({ code, label }: { code: string; label: string }) {
   return (
-    <div className="relative overflow-hidden rounded-[8px] border border-line bg-[#fbfbfc]">
+    <div className="relative min-w-0 max-w-full overflow-hidden rounded-[8px] border border-line bg-[#fbfbfc]">
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
         <span className="text-[11.5px] font-medium text-muted">{label}</span>
         <CopyButton value={code} className="h-7 text-[12px]" />
       </div>
-      <pre className="code-area max-h-[360px] overflow-auto px-3 py-2.5 text-[12px] leading-relaxed text-ink" tabIndex={0} aria-label={label}>
+      <pre className="code-area max-h-[360px] max-w-full overflow-auto px-3 py-2.5 text-[12px] leading-relaxed text-ink" tabIndex={0} aria-label={label}>
         {code}
       </pre>
     </div>
@@ -100,8 +100,8 @@ function Code({ code, label }: { code: string; label: string }) {
 export function WebhookDocs() {
   const [lang, setLang] = useState<"node" | "python">("node");
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
-      <div className="grid content-start gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
         <p className="text-[13px] leading-relaxed text-muted">
           We send a <span className="font-mono text-ink">POST</span> with a JSON body for <span className="font-mono text-ink">incident.opened</span>,{" "}
           <span className="font-mono text-ink">incident.resolved</span> and <span className="font-mono text-ink">incident.updated</span> (plus{" "}
@@ -110,8 +110,8 @@ export function WebhookDocs() {
         <Code code={HEADERS} label="Request headers" />
         <Code code={PAYLOAD} label="Payload" />
       </div>
-      <div className="grid content-start gap-3">
-        <p className="text-[13px] leading-relaxed text-muted">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3">
+        <p className="break-words text-[13px] leading-relaxed text-muted">
           Verify every request: compute <span className="font-mono text-ink">HMAC-SHA256(secret, &quot;&lt;t&gt;.&lt;raw body&gt;&quot;)</span>, compare it in constant time with{" "}
           <span className="font-mono text-ink">v1</span>, and reject timestamps older than 5 minutes.
         </p>
@@ -128,7 +128,7 @@ export function WebhookDocs() {
             </button>
           ))}
         </div>
-        <div role="tabpanel">{lang === "node" ? <Code code={NODE} label="Node.js (Express)" /> : <Code code={PYTHON} label="Python (Flask)" />}</div>
+        <div role="tabpanel" className="min-w-0">{lang === "node" ? <Code code={NODE} label="Node.js (Express)" /> : <Code code={PYTHON} label="Python (Flask)" />}</div>
       </div>
     </div>
   );

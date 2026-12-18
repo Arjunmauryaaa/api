@@ -704,16 +704,18 @@ def test_commit_uses_sign_in_step_and_refreshes_tokens(client, org_api):
     assert not out["skipped"], out["skipped"]
     created = {x["name"]: x for x in out["created"]}
     assert created["List Groups"]["signs_in_with"] == "Login"
-    assert any("Login" in n for n in out["notes"]) and any("fixed values" in n for n in out["notes"])
+    assert any("Login" in n for n in out["notes"]) and any("created by the test run" in n for n in out["notes"])
     waiting = {x["name"]: x for x in out["needs_credentials"]}
     assert waiting["Get Duplicate Role"]["missing_values"] == ["duplicate_role_id"]
+    # IDs created by write steps in the run (Create Group / Create Role) are not frozen into addresses (A-02)
+    assert waiting["Get Group"]["missing_values"] == ["group_id"] and waiting["Get Role"]["missing_values"] == ["role_id"]
     assert "demo-pass" not in r.text and not any(t in r.text for t in mod.ORG["tokens"])
     db = SessionLocal()
     lg = db.get(Monitor, uuid.UUID(created["List Groups"]["monitor_id"]))
     assert lg.setup_step["name"] == "Login" and lg.setup_step["extract"][0]["var"] == "token"
     assert "demo-pass" not in json.dumps(lg.setup_step) and "demo-pass" not in (lg.setup_step_encrypted or "")
     gg = db.get(Monitor, uuid.UUID(created["Get Group"]["monitor_id"]))
-    assert gg.url.endswith("/v1/groups/" + str(next(iter(mod.ORG["groups"].values()))["id"]))  # static captured ID
+    assert "{{group_id}}" in gg.url and gg.setup_state == "needs_input" and gg.is_paused
     # each check signs in first: a token that expired is replaced by a fresh one
     for _ in range(2):
         res = asyncio.run(run_check(db, lg.id, trigger="manual"))
@@ -740,7 +742,7 @@ def test_commit_uses_sign_in_step_and_refreshes_tokens(client, org_api):
     r = client.post(f"/api/v1/monitors/{dup}/run-now", headers=H(ws))
     assert r.status_code == 409 and r.json()["error"]["code"] == "NEEDS_INPUT"
     summ = client.get("/api/v1/monitors-setup/summary", headers=H(ws)).json()["data"]
-    assert summ["needs_input"] == 1 and summ["total"] >= 1
+    assert summ["needs_input"] == 3 and summ["total"] >= 3
     rid = str(next(iter(mod.ORG["roles"].values()))["id"])
     r = client.post("/api/v1/monitors/setup/complete", json={"monitor_ids": [str(dup)], "values": {"duplicate_role_id": rid}}, headers=H(ws))
     assert r.status_code == 200 and r.json()["data"]["started"] == 1, r.text

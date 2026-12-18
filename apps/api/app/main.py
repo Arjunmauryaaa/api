@@ -16,6 +16,7 @@ from app.core.observability import REQUEST_ID_HEADER, init_sentry, new_request_i
 from app.modules import health as health_module
 from app.modules import analytics, auth, billing, clients, incidents, monitors, notifications, overview, public, reports, workspaces
 from app.modules import imports as imports_module
+from app.modules import agency as agency_module
 from app.modules import account as account_module
 from app.modules import api_keys as api_keys_module
 from app.modules import ci as ci_module
@@ -89,7 +90,11 @@ def create_app() -> FastAPI:
         analytics.router,
         public.router,
         health_module.router,
+        health_module.edge_router,
         imports_module.router,
+        agency_module.router,
+        agency_module.public_router,
+        agency_module.dev_router,
         account_module.router,
         dependencies_module.router,
         api_keys_module.router,

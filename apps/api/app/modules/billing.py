@@ -193,9 +193,6 @@ def checkout(body: CheckoutIn, ctx: WorkspaceContext = Depends(get_workspace_con
         raise bad_request("SAME_PLAN", "You are already on this plan.")
     if _is_live(sub, effective) and _rank(body.plan_code, body.billing_cycle) < _rank(effective, sub.billing_cycle):
         raise bad_request("USE_CHANGE_PLAN", "Downgrades are scheduled from the billing page, not paid through checkout.")
-    over = overages_for(ctx.db, ctx.ws_id, body.plan_code)
-    if over:
-        raise _over_error(over, "switching")
     if _live_real(sub, effective):
         # Already subscribed at Stripe/Razorpay: change the existing subscription (the provider prorates).
         out = _provider_change(ctx, sub, body.plan_code, body.billing_cycle, upgrade=True)

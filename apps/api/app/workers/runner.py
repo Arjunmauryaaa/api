@@ -103,6 +103,24 @@ def schedule_due_checks() -> int:
         db.close()
 
 
+def agency_tick() -> None:
+    """Repeat alerts for unacknowledged incidents, status-page subscriber emails, scheduled client reports."""
+    from app.services import report_schedules, reminders, status_pages
+
+    for name, fn in (("reminders", reminders.enqueue_reminders), ("status emails", status_pages.notify_subscribers),
+                     ("scheduled reports", report_schedules.run_due)):
+        db = SessionLocal()
+        try:
+            n = fn(db)
+            if n:
+                log.info("Agency tick: %s -> %s", name, n)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("Agency tick step %s failed", name)
+        finally:
+            db.close()
+
+
 def cleanup_and_retention() -> None:
     db = SessionLocal()
     try:
@@ -154,6 +172,8 @@ async def scheduler_loop(stop: asyncio.Event) -> None:
                 await asyncio.to_thread(heartbeat, "scheduler")
             if tick % 200 == 0:
                 await asyncio.to_thread(cleanup_and_retention)
+            if tick % 10 == 5:  # ~every 30s: reminders, status-page emails, scheduled client reports
+                await asyncio.to_thread(agency_tick)
         except Exception:  # noqa: BLE001
             log.exception("Scheduler tick failed")
         tick += 1

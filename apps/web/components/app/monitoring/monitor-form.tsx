@@ -17,6 +17,7 @@ import { SkeletonRows } from "@/components/app/ui";
 import { AssertionBuilder, emptyRule, fromAssertion, toAssertion, validateRules, type RuleRow } from "./assertion-builder";
 import { INTERVAL_OPTIONS, METHODS, envLabel } from "./common";
 import { Toggle } from "./controls";
+import { WriteConsent, isWriteMethod } from "./write-guard";
 import { JsonSchemaEditor, KVEditor, fromKVRows, parseSchemaText, toKVRows, type KVRow } from "./editors";
 import { ProjectFormModal } from "./project-form";
 
@@ -47,6 +48,9 @@ export type MonitorConfig = {
   failure_threshold: number;
   degraded_creates_incident: boolean;
   notification_channel_ids: string[];
+  /** Write methods only: run it on a schedule (explicit); DELETE also needs confirm_delete. */
+  allow_writes: boolean;
+  confirm_delete: boolean;
 };
 
 export type FormCtx = {
@@ -83,6 +87,8 @@ export function defaultConfig(projectId = "", clientId = ""): MonitorConfig {
     failure_threshold: 2,
     degraded_creates_incident: false,
     notification_channel_ids: [],
+    allow_writes: false,
+    confirm_delete: false,
   };
 }
 
@@ -114,6 +120,8 @@ export function configFromDetail(m: MonitorDetail): MonitorConfig {
     failure_threshold: m.failure_threshold,
     degraded_creates_incident: m.degraded_creates_incident,
     notification_channel_ids: m.notification_channel_ids ?? [],
+    allow_writes: !!m.allow_writes,
+    confirm_delete: !!m.allow_writes && m.method === "DELETE",
   };
 }
 
@@ -169,6 +177,8 @@ export function monitorPayload(c: MonitorConfig) {
     failure_threshold: c.failure_threshold,
     degraded_creates_incident: c.degraded_creates_incident,
     notification_channel_ids: c.notification_channel_ids,
+    allow_writes: isWriteMethod(c.method) && c.allow_writes,
+    confirm_delete: c.method === "DELETE" && c.allow_writes && c.confirm_delete,
   };
 }
 
@@ -277,7 +287,7 @@ export function validateSection(s: Section, c: MonitorConfig, ctx: FormCtx): Rec
 export function sectionOfField(key: string): Section {
   const k = key.split(".")[0];
   if (["name", "project_id", "client_id", "url", "kind"].includes(k)) return "basic";
-  if (["method", "headers", "query_params", "body", "body_content_type", "auth", "timeout_ms"].includes(k)) return "request";
+  if (["method", "headers", "query_params", "body", "body_content_type", "auth", "timeout_ms", "allow_writes", "confirm_delete"].includes(k)) return "request";
   if (k === "interval_seconds") return "schedule";
   if (k === "notification_channel_ids") return "notify";
   return "expect";
@@ -457,13 +467,23 @@ export function RequestSection({ cfg, set, errors, ctx, disabled }: SectionProps
               type="button"
               role="radio"
               aria-checked={cfg.method === m}
-              onClick={() => set({ method: m })}
+              onClick={() => set(m === cfg.method ? {} : { method: m, allow_writes: false, confirm_delete: false })}
               className={cn("h-7 rounded-[6px] px-2.5 font-mono text-[12px] font-semibold transition-colors", cfg.method === m ? "bg-ink text-white" : "text-muted hover:text-ink")}
             >
               {m}
             </button>
           ))}
         </div>
+        {isWriteMethod(cfg.method) && (
+          <div className="mt-2.5 max-w-xl">
+            <WriteConsent
+              method={cfg.method}
+              allow={cfg.allow_writes}
+              confirmDelete={cfg.confirm_delete}
+              onChange={(v) => set({ allow_writes: v.allow, confirm_delete: v.confirmDelete })}
+            />
+          </div>
+        )}
       </div>
 
       <KVEditor label="Headers" rows={cfg.headers} onChange={(headers) => set({ headers })} errors={sub(errors, "headers")} namePlaceholder="Accept" valuePlaceholder="application/json" addLabel="Add header" />

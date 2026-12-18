@@ -438,12 +438,12 @@ def public_view(db: Session, page: StatusPage) -> dict[str, Any]:
 # ---------------------------------------------------------------- subscriptions
 def sub_token(kind: str, sub_id: uuid.UUID) -> str:
     mac = hmac.new(get_settings().secret_key.encode(), f"status-sub:{kind}:{sub_id}".encode(), hashlib.sha256).hexdigest()[:32]
-    return f"{sub_id.hex}.{mac}"
+    return f"{sub_id.hex}-{mac}"
 
 
 def parse_sub_token(kind: str, token: str) -> uuid.UUID | None:
     try:
-        raw, _mac = token.split(".", 1)
+        raw, _mac = token.split("-", 1)
         sid = uuid.UUID(hex=raw)
     except (ValueError, AttributeError):
         return None

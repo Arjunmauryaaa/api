@@ -29,23 +29,46 @@ export function LoginForm() {
   const rawNext = sp.get("next");
   const next = safeNext(rawNext);
   const [error, setError] = useState<unknown>(null);
+  const [challenge, setChallenge] = useState<string | null>(null);
   const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema), defaultValues: { email: sp.get("email") ?? "", password: "" } });
   const { register, handleSubmit, formState } = form;
+
+  const afterLogin = (data: User) => {
+    // accepting an invitation verifies the address it was sent to: go straight back to it
+    if (!data.email_verified && !(rawNext && next.startsWith("/invite"))) {
+      if (rawNext) localStorage.setItem(AFTER_VERIFY_KEY, next);
+      router.replace("/verify-email");
+      return;
+    }
+    router.replace(rawNext ? next : data.workspaces.length ? "/app/overview" : "/app/onboarding");
+  };
 
   const onSubmit = handleSubmit(async (values) => {
     setError(null);
     try {
-      const { data } = await api<User>("/auth/login", { body: values, noRedirect: true });
-      if (!data.email_verified) {
-        if (rawNext) localStorage.setItem(AFTER_VERIFY_KEY, next);
-        router.replace("/verify-email");
+      const { data } = await api<User | { two_factor_required: true; challenge: string }>("/auth/login", { body: values, noRedirect: true });
+      if ("two_factor_required" in data) {
+        setChallenge(data.challenge);
         return;
       }
-      router.replace(rawNext ? next : data.workspaces.length ? "/app/overview" : "/app/onboarding");
+      afterLogin(data);
     } catch (e) {
       if (!applyFieldErrors(e, form.setError, ["email", "password"])) setError(e);
     }
   });
+
+  if (challenge) {
+    return (
+      <TwoFactorStep
+        challenge={challenge}
+        onDone={afterLogin}
+        onRestart={() => {
+          setChallenge(null);
+          form.setValue("password", "");
+        }}
+      />
+    );
+  }
 
   const signupHref = rawNext ? `/signup?next=${encodeURIComponent(next)}` : "/signup";
   return (
@@ -83,6 +106,75 @@ export function LoginForm() {
   );
 }
 
+/* ------------------------------------------------------------------ 2FA step */
+function TwoFactorStep({ challenge, onDone, onRestart }: { challenge: string; onDone: (u: User) => void; onRestart: () => void }) {
+  const [code, setCode] = useState("");
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const { data } = await api<User>("/auth/login/2fa", { body: { challenge, code: code.trim() }, noRedirect: true });
+      onDone(data);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "CHALLENGE_EXPIRED") {
+        onRestart();
+        return;
+      }
+      setError(err);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthCard
+      title="Two-step verification"
+      description={useRecovery ? "Enter one of the recovery codes you saved when you turned on two-step verification." : "Open your authenticator app and enter the 6-digit code for your account."}
+      footer={
+        <button type="button" onClick={onRestart} className="font-medium text-accent hover:underline">
+          Use a different account
+        </button>
+      }
+    >
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <Field label={useRecovery ? "Recovery code" : "6-digit code"}>
+          {(p) => (
+            <Input
+              {...p}
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(useRecovery ? e.target.value : e.target.value.replace(/\D/g, "").slice(0, 6))}
+              inputMode={useRecovery ? "text" : "numeric"}
+              autoComplete="one-time-code"
+              placeholder={useRecovery ? "abcde-fghjk" : "123456"}
+              className="font-mono tracking-[0.2em]"
+            />
+          )}
+        </Field>
+        <FormError error={error} />
+        <Button type="submit" loading={busy} disabled={useRecovery ? code.trim().length < 10 : code.length !== 6} className="w-full">
+          Verify and sign in
+        </Button>
+        <button
+          type="button"
+          onClick={() => {
+            setUseRecovery((v) => !v);
+            setCode("");
+            setError(null);
+          }}
+          className="text-[12.5px] font-medium text-muted hover:text-ink"
+        >
+          {useRecovery ? "Use a code from my authenticator app" : "Lost your phone? Use a recovery code"}
+        </button>
+      </form>
+    </AuthCard>
+  );
+}
+
 /* ------------------------------------------------------------------ signup */
 const signupSchema = z.object({
   full_name: z.string().trim().min(1, "Enter your name.").max(120),
@@ -109,7 +201,8 @@ export function SignupForm() {
     try {
       const { data } = await api<User>("/auth/signup", { body: values, noRedirect: true });
       const after = rawNext ? safeNext(rawNext) : null;
-      if (data.email_verified) {
+      // accepting an invitation verifies the address it was sent to: no separate verify step
+      if (data.email_verified || after?.startsWith("/invite")) {
         router.replace(after ?? "/app/onboarding");
         return;
       }

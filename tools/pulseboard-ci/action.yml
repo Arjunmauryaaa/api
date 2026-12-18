@@ -1,0 +1,58 @@
+name: Pulseboard checks
+description: Run your Pulseboard API checks (or an OpenAPI/Postman file) once against a deploy and fail the build on failures.
+branding:
+  icon: activity
+  color: green
+inputs:
+  api-key:
+    description: Workspace API key with the checks:run scope. Store it as a repository secret.
+    required: true
+  project:
+    description: Pulseboard project id whose monitors to run.
+    required: false
+  monitors:
+    description: Optional comma-separated monitor ids (a subset of the project).
+    required: false
+  spec:
+    description: Path to an OpenAPI / Postman / Insomnia / HAR file to smoke-test instead of a project.
+    required: false
+  base-url:
+    description: Point the checks at this URL, e.g. a staging or preview deployment.
+    required: false
+  allow-writes:
+    description: "true to also run POST/PUT/PATCH/DELETE monitors that are allowed to send them."
+    required: false
+    default: "false"
+  fail-on:
+    description: '"down" (default) or "degraded" (slow responses also fail the build).'
+    required: false
+    default: down
+  api-url:
+    description: Pulseboard URL (for self-hosted installs).
+    required: false
+    default: https://app.pulseboard.dev
+outputs:
+  passed:
+    description: Number of checks that passed.
+    value: ${{ steps.run.outputs.passed }}
+  failed:
+    description: Number of checks that failed.
+    value: ${{ steps.run.outputs.failed }}
+  skipped:
+    description: Number of checks that were skipped.
+    value: ${{ steps.run.outputs.skipped }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        PULSEBOARD_API_KEY: ${{ inputs.api-key }}
+        PULSEBOARD_API_URL: ${{ inputs.api-url }}
+        PULSEBOARD_PROJECT: ${{ inputs.project }}
+        PULSEBOARD_MONITORS: ${{ inputs.monitors }}
+        PULSEBOARD_SPEC: ${{ inputs.spec }}
+        PULSEBOARD_BASE_URL: ${{ inputs.base-url }}
+        PULSEBOARD_ALLOW_WRITES: ${{ inputs.allow-writes }}
+        PULSEBOARD_FAIL_ON: ${{ inputs.fail-on }}
+      run: node "${{ github.action_path }}/pulseboard-ci.mjs"

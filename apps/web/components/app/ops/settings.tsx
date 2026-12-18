@@ -15,9 +15,10 @@ import { useSession } from "@/components/app/session";
 import { Card, EmptyState, ErrorState, FormError, PageHeader, Pagination, SkeletonRows, TableWrap, Tabs, Td, Th, UpgradeNotice } from "@/components/app/ui";
 import { PasswordChecklist, passwordSchema } from "./auth-ui";
 import { applyFieldErrors, useSubscription } from "./hooks";
+import { SecuritySettings } from "./security";
 import { Switch, TimezoneSelect } from "./shared";
 
-type Tab = "workspace" | "profile" | "audit";
+type Tab = "workspace" | "profile" | "security" | "audit";
 
 export function SettingsPage() {
   const { can } = useSession();
@@ -26,10 +27,11 @@ export function SettingsPage() {
   const sp = useSearchParams();
   const showAudit = can("audit.read");
   const raw = sp.get("tab");
-  const tab: Tab = raw === "profile" ? "profile" : raw === "audit" && showAudit ? "audit" : "workspace";
+  const tab: Tab = raw === "profile" ? "profile" : raw === "security" ? "security" : raw === "audit" && showAudit ? "audit" : "workspace";
   const tabs: { id: Tab; label: string }[] = [
     { id: "workspace", label: "Workspace" },
     { id: "profile", label: "Profile" },
+    { id: "security", label: "Security & data" },
     ...(showAudit ? [{ id: "audit" as Tab, label: "Audit log" }] : []),
   ];
 
@@ -40,6 +42,7 @@ export function SettingsPage() {
       <div role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
         {tab === "workspace" && <WorkspaceSettings />}
         {tab === "profile" && <ProfileSettings />}
+        {tab === "security" && <SecuritySettings />}
         {tab === "audit" && <AuditLog />}
       </div>
     </div>

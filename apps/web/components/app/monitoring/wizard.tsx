@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { MethodTag, Tag } from "@/components/ui/status";
 import { useToast } from "@/components/ui/toast";
 import { OPERATORS } from "./assertion-builder";
+import { isWriteMethod } from "./write-guard";
 import { fieldErrorsOf, useSubscription, type TestResult } from "./common";
 import {
   BasicSection,
@@ -428,6 +429,13 @@ function Review({ cfg, onEdit, tested }: { cfg: MonitorConfig; onEdit: (step: nu
         </Row>
         {hasBody(cfg.method) && <Row k="Body">{cfg.body.trim() ? `${cfg.body.length.toLocaleString()} characters (${cfg.body_content_type})` : "None"}</Row>}
         <Row k="Authentication">{authLabel}{cfg.auth.type !== "none" && " · encrypted on save"}</Row>
+        {isWriteMethod(cfg.method) && (
+          <Row k="Changes data">
+            {cfg.allow_writes && (cfg.method !== "DELETE" || cfg.confirm_delete)
+              ? "Runs on a schedule (you confirmed it may change data)"
+              : "Created paused: it won’t run until you turn it on"}
+          </Row>
+        )}
         <Row k="Timeout" mono>
           {cfg.timeout_ms / 1000} s
         </Row>

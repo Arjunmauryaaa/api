@@ -65,7 +65,7 @@ def enqueue_reminders(db: Session, now: datetime | None = None) -> int:
                 .values(
                     id=uuid.uuid4(), workspace_id=inc.workspace_id, channel_id=ch.id, incident_id=inc.id, event=EVENT,
                     dedupe_key=f"{inc.id}:{EVENT}:{step}:{ch.id}", payload=payload, status="pending", attempts=0,
-                    next_attempt_at=now, created_at=now,
+                    next_attempt_at=_utc(), created_at=_utc(),
                 )
                 .on_conflict_do_nothing(index_elements=["dedupe_key"])
             )

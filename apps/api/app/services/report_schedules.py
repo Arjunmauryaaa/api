@@ -123,7 +123,11 @@ def run_schedule(db: Session, sched: ClientReportSchedule, *, test_to: str | Non
     ws = db.get(Workspace, sched.workspace_id)
     if client is None or ws is None:
         raise ValueError("Client not found")
-    start, end, when = period_for(sched.frequency, client.timezone, now)
+    if test_to:  # a test shows the latest data: the last 7 / 30 days up to now
+        days = 7 if sched.frequency == "weekly" else 30
+        start, end, when = now - timedelta(days=days), now, f"in the last {days} days"
+    else:
+        start, end, when = period_for(sched.frequency, client.timezone, now)
     report = Report(workspace_id=ws.id, client_id=client.id, kind=sched.frequency,
                     title=f"{client.name}: {default_title(sched.frequency, start, end)}"[:200],
                     period_start=start, period_end=end, created_by=sched.created_by)

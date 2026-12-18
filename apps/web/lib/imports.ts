@@ -157,7 +157,7 @@ export type SampleResult = {
 };
 
 export type CommitResult = {
-  created: { key: string; monitor_id: string; name: string; signs_in_with?: string }[];
+  created: { key: string; monitor_id: string; name: string; signs_in_with?: string; changes_data?: boolean; allow_writes?: boolean }[];
   skipped: { key: string; name: string; reason: string }[];
   needs_credentials: {
     key: string;

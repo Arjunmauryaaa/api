@@ -10,6 +10,7 @@ export type User = {
   first_name: string;
   timezone: string;
   email_verified: boolean;
+  two_factor_enabled?: boolean;
   created_at: string;
   last_workspace_id: string | null;
   workspaces: { id: string; name: string; slug: string; role: Role }[];
@@ -99,6 +100,11 @@ export type MonitorSummary = {
   setup_note?: string | null;
   setup_auth?: { label?: string | null; scheme_key?: string | null; type?: string | null; header_name?: string | null; requested_to?: string[]; requested_at?: string | null; needs_values?: string[] } | null;
   setup_step?: { name: string; method: string; url: string | null; extract: { var: string; source: string; path: string | null; header: string | null }[] } | null;
+  /** POST/PUT/PATCH/DELETE: the request changes data in the monitored API. */
+  changes_data?: boolean;
+  /** A write request explicitly confirmed to run on a schedule (DELETE needs its own confirmation). */
+  allow_writes?: boolean;
+  archived_at?: string | null;
 };
 
 export type MonitorDetail = MonitorSummary & {
@@ -288,11 +294,15 @@ export type Plan = {
   name: string;
   price_monthly: number;
   price_annual: number;
+  price_usd_monthly?: number;
+  price_usd_annual?: number;
   description: string;
   highlights: string[];
   limits: Record<string, number>;
   features: Record<string, boolean>;
 };
+
+export type BillingProfile = { name: string; email: string; address: string; country: string; tax_id: string };
 
 export type Subscription = {
   plan_code: string;
@@ -304,6 +314,15 @@ export type Subscription = {
   cancel_at_period_end: boolean;
   grace_until: string | null;
   provider: string | null;
+  /** A downgrade / cycle change waiting for the end of the paid period (or for the provider). */
+  pending_plan_code?: string | null;
+  pending_billing_cycle?: "monthly" | "annual" | null;
+  /** Provider used for new checkouts: sandbox | stripe | razorpay. */
+  checkout_provider?: string;
+  currency?: "INR" | "USD" | string;
+  /** Stripe customer portal is available. */
+  can_manage_billing?: boolean;
+  billing_profile?: BillingProfile;
   limits: Record<string, number>;
   features: Record<string, boolean>;
   usage: Record<string, number>;

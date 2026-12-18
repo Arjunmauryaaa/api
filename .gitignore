@@ -22,3 +22,7 @@ Thumbs.db
 apps/web/.screenshots/
 *.log
 .shot-tmp*
+# production secrets + local backups (never commit)
+.env.production
+.env.*.local
+/backups/

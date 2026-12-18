@@ -206,7 +206,8 @@ def test_lost_remote_recheck_falls_back_to_any_worker(client, mock_api):
 # ---------------------------------------------------------------- third-party dependencies
 def _statuspage(indicator: str, description: str):
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"page": {"name": "Twilio"}, "status": {"indicator": indicator, "description": description}})
+        data = json.dumps({"page": {"name": "Twilio"}, "status": {"indicator": indicator, "description": description}}).encode()
+        return httpx.Response(200, headers={"content-type": "application/json"}, stream=httpx.ByteStream(data))
 
     return httpx.MockTransport(handler)
 

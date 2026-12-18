@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BookOpen, FileSearch, Wrench } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
@@ -9,6 +10,8 @@ const LINKS = [
   { href: "/docs", Icon: BookOpen, label: "Documentation", d: "Set up clients, monitors, alerts and reports" },
   { href: "/tools/http-status-code-lookup", Icon: FileSearch, label: "HTTP status code reference", d: "What a 404 (and every other code) means" },
 ];
+
+export const metadata: Metadata = { title: "Page not found", robots: { index: false, follow: true } };
 
 export default function MarketingNotFound() {
   return (

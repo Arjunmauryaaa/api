@@ -57,3 +57,30 @@ def ready():
     healthy = all(c["ok"] for c in checks.values())
     body = {"success": healthy, "data": {"status": "ready" if healthy else "not_ready", "checks": checks, "checked_at": now.isoformat()}}
     return JSONResponse(status_code=200 if healthy else 503, content=body, headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- Caddy on-demand TLS
+edge_router = APIRouter(prefix="/edge", tags=["health"])
+
+
+@edge_router.get("/tls-ask")
+def tls_ask(domain: str = ""):
+    """Caddy `on_demand_tls { ask ... }`: 200 only for hosts we serve (the app host or a VERIFIED client
+    status-page domain), so nobody can make the server request certificates for arbitrary names."""
+    from urllib.parse import urlparse
+
+    from app.models import StatusPage
+
+    d = domain.strip().lower().rstrip(".")
+    if not d or len(d) > 253:
+        return JSONResponse(status_code=404, content={"success": False})
+    if d == (urlparse(get_settings().public_web_url).hostname or ""):
+        return ok({"domain": d})
+    db = SessionLocal()
+    try:
+        found = db.execute(
+            select(StatusPage.id).where(func.lower(StatusPage.custom_domain) == d, StatusPage.domain_verified_at.is_not(None))
+        ).first()
+    finally:
+        db.close()
+    return ok({"domain": d}) if found else JSONResponse(status_code=404, content={"success": False})

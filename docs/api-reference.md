@@ -29,7 +29,15 @@ Tenant endpoints require the session cookie and `X-Workspace-Id`.
 ## Outbound webhooks
 `POST` JSON to your https URL with headers `X-Pulseboard-Signature: t=<unix>,v1=<hex>`,
 `X-Pulseboard-Event`, `X-Pulseboard-Delivery`. `v1 = HMAC_SHA256(secret, "<t>." + raw_body)`.
-Reject timestamps older than 5 minutes. Events: `incident.opened`, `incident.resolved`, `test`.
+Reject timestamps older than 5 minutes. Events (a channel receives the ones it subscribes to):
+
+| Event | When |
+|---|---|
+| `incident.opened` | A monitor failed enough checks in a row (confirmed) and an incident was opened. |
+| `incident.updated` | Someone on the team acknowledged an open incident or marked it as investigating (sent once per incident per channel). `status` carries the incident status (`acknowledged` or `investigating`). |
+| `incident.resolved` | The monitor recovered and the incident was resolved automatically. |
+| `incident.reminder` | Repeat alert while an incident stays open and nobody has acknowledged it (opt-in). |
+| `test` | You pressed "Send test" on the channel. |
 
 ```json
 {"version":"2026-12-01","event":"incident.opened","incident_id":"…","monitor_id":"…","monitor_name":"Users API",

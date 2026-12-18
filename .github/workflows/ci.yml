@@ -30,3 +30,51 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm run build
+  docker:
+    # Builds the production images (no push, no deploy secrets) and smoke-tests that the API image
+    # refuses to boot with an unsafe production config.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API/worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/api
+          tags: pulseboard-api:ci
+          load: true
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/web
+          tags: pulseboard-web:ci
+          load: true
+          build-args: |
+            API_ORIGIN=http://api:8000
+            NEXT_PUBLIC_SITE_URL=https://pulseboard.example.com
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Build backup image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/backup/Dockerfile
+          tags: pulseboard-backup:ci
+          load: true
+      - name: Unsafe production config is refused
+        run: |
+          if docker run --rm -e APP_ENV=production pulseboard-api:ci python -c "from app.main import app" 2> err.txt; then
+            echo "expected the API to refuse an unsafe production config"; exit 1
+          fi
+          grep -q "Refusing to start" err.txt && cat err.txt
+      - name: Images run as non-root
+        run: |
+          test "$(docker run --rm --entrypoint id pulseboard-api:ci -u)" != "0"
+          test "$(docker run --rm --entrypoint id pulseboard-web:ci -u)" != "0"
+      - name: Compose file is valid
+        run: |
+          cp .env.production.example .env.production
+          DOMAIN=ci.example.com ACME_EMAIL=ci@example.com POSTGRES_PASSWORD=ci \
+            docker compose -f docker-compose.prod.yml --env-file .env.production config -q

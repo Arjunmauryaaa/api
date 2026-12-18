@@ -6,6 +6,7 @@ psycopg2-binary==2.9.12
 pydantic==2.13.4
 pydantic-settings==2.15.0
 email-validator>=2.0
+dnspython>=2.4  # status-page custom domain TXT verification
 httpx==0.28.1
 PyJWT==2.13.0
 bcrypt==5.0.0

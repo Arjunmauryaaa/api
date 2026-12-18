@@ -14,14 +14,17 @@ type State =
   | { phase: "error"; message: string }
   | { phase: "ready"; title: string; data: ReportData };
 
-export function PublicReport() {
+export type SharedReport = { title: string; data: ReportData };
+
+/** `initial`: the report as loaded by the server page (an invalid link is a real 404 there, never rendered here). */
+export function PublicReport({ initial }: { initial?: SharedReport }) {
   const { token } = useParams<{ token: string }>();
-  const [state, setState] = useState<State>({ phase: "loading" });
+  const [state, setState] = useState<State>(initial ? { phase: "ready", title: initial.title, data: initial.data } : { phase: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const loaded = useRef<string | null>(null);
+  const loaded = useRef<string | null>(initial ? `${token}:0` : null);
 
   useEffect(() => {
-    // Each fetch counts as a view: avoid double counting from the dev double-invoke.
+    // Each fetch counts as a view: avoid double counting from the dev double-invoke (and the server's load).
     const key = `${token}:${attempt}`;
     if (loaded.current === key) return;
     loaded.current = key;

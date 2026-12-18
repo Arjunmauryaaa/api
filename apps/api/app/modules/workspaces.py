@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.deps import WorkspaceContext, get_current_user, get_workspace_context
+from app.core.deps import WorkspaceContext, get_current_user, get_current_user_unverified, get_workspace_context
 from app.core.exceptions import AppError, bad_request, conflict, forbidden, not_found, ok
 from app.core.permissions import ROLE_RANK, ROLES, can_assign_role
 from app.core.ratelimit import limit
@@ -386,10 +386,13 @@ def preview_invitation(token: str, request: Request, db: Session = Depends(get_d
 
 
 @router.post("/invitations/{token}/accept")
-def accept_invitation(token: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def accept_invitation(token: str, user: User = Depends(get_current_user_unverified), db: Session = Depends(get_db)):
     inv = _valid_invitation(db, token)
-    if inv.email != user.email:
+    if inv.email.lower() != user.email.lower():
         raise forbidden(f"This invitation was sent to {inv.email}. Sign in with that email to accept it.")
+    if user.email_verified_at is None:
+        # the invite link was delivered to this address: following it proves ownership (A-18)
+        user.email_verified_at = datetime.now(timezone.utc)
     exists = db.execute(
         select(WorkspaceMember).where(WorkspaceMember.workspace_id == inv.workspace_id, WorkspaceMember.user_id == user.id)
     ).scalar_one_or_none()

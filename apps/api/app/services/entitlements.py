@@ -166,16 +166,21 @@ def overages_for(db: Session, ws_id: uuid.UUID, plan_code: str) -> list[dict[str
     # Workspaces: the plan's workspace allowance applies to everything the owner(s) of this workspace own.
     from app.models import Workspace
 
-    owners = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == ws_id, WorkspaceMember.role == "owner")
-    owned = db.execute(
-        select(WorkspaceMember.user_id, func.count(func.distinct(WorkspaceMember.workspace_id)))
-        .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
-        .where(WorkspaceMember.user_id.in_(owners), WorkspaceMember.role == "owner", Workspace.deleted_at.is_(None))
-        .group_by(WorkspaceMember.user_id)
-    ).all()
-    most = max((int(n) for _, n in owned), default=0)
-    if most > limits["workspaces"]:
-        out.append({"resource": "workspaces", "current": most, "limit": limits["workspaces"]})
+    # An owner may own as many workspaces as their best plan allows (see create_workspace), so the
+    # allowance after the change is the max of the target plan and the owner's other workspaces.
+    owners = list(db.execute(
+        select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == ws_id, WorkspaceMember.role == "owner")
+    ).scalars())
+    for uid in owners:
+        owned = list(db.execute(
+            select(WorkspaceMember.workspace_id)
+            .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+            .where(WorkspaceMember.user_id == uid, WorkspaceMember.role == "owner", Workspace.deleted_at.is_(None))
+        ).scalars())
+        allowed = max([limits["workspaces"]] + [entitlements(db, w)["limits"]["workspaces"] for w in owned if w != ws_id])
+        if len(owned) > allowed:
+            out.append({"resource": "workspaces", "current": len(owned), "limit": allowed})
+            break
     # Check frequency: monitors scheduled faster than the plan allows.
     fast = int(
         db.execute(

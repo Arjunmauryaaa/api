@@ -22,6 +22,7 @@ import { SettingsTab } from "@/components/app/monitoring/monitor-detail/settings
 import { ValidationTab } from "@/components/app/monitoring/monitor-detail/validation-tab";
 import { MonitorAnalyticsTab } from "@/components/app/analytics/monitor-analytics";
 import { NeedsCredentialsCallout, SetupStepNote } from "@/components/app/import/needs-credentials";
+import { WriteConfirmDialog, WriteHeldCallout, needsWriteConfirm } from "@/components/app/monitoring/write-guard";
 
 type TabId = "overview" | "analytics" | "history" | "validation" | "responses" | "settings";
 const RANGE_LABEL: Record<RangeValue, string> = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "90d": "90 days" };
@@ -40,6 +41,7 @@ function DetailedMonitorDetailPage() {
   const [busy, setBusy] = useState<null | "pause" | "resume" | "run">(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [writeOpen, setWriteOpen] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
 
   const detail = useApi<MonitorDetail>(`/monitors/${monitorId}`, undefined, { refreshMs: 30000 });
@@ -49,6 +51,7 @@ function DetailedMonitorDetailPage() {
   const canManage = can("manage");
 
   async function pauseResume(action: "pause" | "resume") {
+    if (action === "resume" && m && needsWriteConfirm(m)) return setWriteOpen(true); // a write request needs its own "yes"
     setBusy(action);
     setActionError(null);
     try {
@@ -205,6 +208,12 @@ function DetailedMonitorDetailPage() {
           <FormError error={actionError} />
         </div>
       )}
+      {needsWriteConfirm(m) && (
+        <div className="mb-4">
+          <WriteHeldCallout monitor={m} canManage={canManage} onDone={detail.reload} />
+        </div>
+      )}
+      <WriteConfirmDialog monitor={m} open={writeOpen} onClose={() => setWriteOpen(false)} onDone={detail.reload} />
 
       {m.setup_state && m.setup_state !== "ready" && (
         <div className="mb-5">

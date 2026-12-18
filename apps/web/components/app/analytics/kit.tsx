@@ -249,6 +249,15 @@ export function DeltaChip({
   if (kpi?.previous == null || ch == null) {
     return <span className={cn("inline-flex items-center gap-0.5 rounded-full bg-[#eef0f4] px-1.5 py-px text-[11px] font-medium text-muted", className)}>no prior data</span>;
   }
+  // A previous period with almost no data (e.g. 90d right after signup) makes "+107,864%". Under 10% of the
+  // current value, a percentage comparison means nothing: show a neutral "new" instead.
+  if (mode === "pct" && kpi.current != null && Math.abs(kpi.current) > 0 && Math.abs(kpi.previous) < Math.abs(kpi.current) * 0.1) {
+    return (
+      <span title="The previous period has too little data to compare with" className={cn("inline-flex items-center gap-0.5 rounded-full bg-[#eef0f4] px-1.5 py-px text-[11px] font-medium text-muted", className)}>
+        new
+      </span>
+    );
+  }
   const v = mode === "abs" ? ch : chPct;
   const flat = v == null || Math.abs(v) < (mode === "abs" ? 10 ** -digits / 2 : 0.05);
   const isGood = flat ? null : (ch > 0) === (good === "up");

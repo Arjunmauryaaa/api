@@ -407,3 +407,9 @@ def test_unreachable_redis_fails_open(monkeypatch):
         monkeypatch.delenv("RATE_LIMIT_BACKEND")
         monkeypatch.delenv("REDIS_URL")
         get_settings.cache_clear()
+
+
+def test_tls_ask_only_allows_known_hosts(client):
+    assert client.get("/api/v1/edge/tls-ask", params={"domain": "localhost"}).status_code == 200
+    assert client.get("/api/v1/edge/tls-ask", params={"domain": "evil.example.com"}).status_code == 404
+    assert client.get("/api/v1/edge/tls-ask").status_code == 404

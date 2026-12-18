@@ -447,7 +447,9 @@ export function Td({ children, className }: { children?: React.ReactNode; classN
 
 export function TableWrap({ children }: { children: React.ReactNode }) {
   return (
-    <div className="overflow-x-auto">
+    // `relative` makes this box the containing block for absolutely positioned cells content (sr-only labels,
+    // row-link overlays), so they scroll with the table instead of widening the whole page on mobile.
+    <div className="relative max-w-full overflow-x-auto">
       <table className="w-full border-collapse">{children}</table>
     </div>
   );

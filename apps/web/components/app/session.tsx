@@ -28,6 +28,24 @@ type Session = {
 };
 
 const Ctx = createContext<Session | null>(null);
+const TZ_KEY = "pb_tz_detected:";
+
+/**
+ * New accounts start on UTC. The first time a user signs in on a browser, save the browser's time zone
+ * (once per user and browser, so a later deliberate choice of UTC in settings is never overwritten here).
+ */
+async function detectTimezone(me: User): Promise<User> {
+  if (typeof window === "undefined") return me;
+  try {
+    if (localStorage.getItem(TZ_KEY + me.id)) return me;
+    localStorage.setItem(TZ_KEY + me.id, "1");
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!zone || zone === "UTC" || (me.timezone && me.timezone !== "UTC")) return me;
+    return (await api<User>("/auth/me", { method: "PATCH", body: { timezone: zone } })).data;
+  } catch {
+    return me; // never block sign-in on this
+  }
+}
 const WS_KEY = "pb_workspace";
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
@@ -45,8 +63,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         router.replace("/verify-email");
         return;
       }
-      setUser(me);
-      setDisplayTimezone(me.timezone);
+      const detected = await detectTimezone(me);
+      setUser(detected);
+      setDisplayTimezone(detected.timezone);
       if (!me.workspaces.length) {
         setWorkspace(null);
         if (!onboarding) router.replace("/app/onboarding");
@@ -60,6 +79,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setApiWorkspace(pick.id);
       const ws = (await api<Workspace>(`/workspaces/${pick.id}`)).data;
       localStorage.setItem(WS_KEY, ws.id);
+      // Times use the user's own zone; a user still on the UTC default follows the company's zone.
+      if (detected.timezone === "UTC" && ws.timezone) setDisplayTimezone(ws.timezone);
       setWorkspace(ws);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return; // api() redirects to /login

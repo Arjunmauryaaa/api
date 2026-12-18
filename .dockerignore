@@ -1,0 +1,5 @@
+# Only the backup sidecar builds from the repo root; send it just what it needs.
+*
+!scripts/backup_db.sh
+!scripts/restore_db.sh
+!deploy/backup/

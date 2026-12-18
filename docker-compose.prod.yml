@@ -1,0 +1,124 @@
+# Production stack for a single VPS (see docs/deploy.md, path A).
+#
+#   cp .env.production.example .env.production   # fill in real values
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Caddy terminates HTTPS (automatic Let's Encrypt certificates) and is the only service with public ports.
+# Postgres, the API, the worker and the web app are reachable only on the private Docker network.
+name: pulseboard
+
+x-api-env: &api-env
+  APP_ENV: production
+  DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-pulseboard}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pulseboard}
+  # Caddy and the web container live on this private network; only they may set X-Forwarded-For.
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN (e.g. app.example.com)}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+      api: { condition: service_healthy }
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pulseboard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-pulseboard}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    shm_size: 256mb
+
+  # One-shot: applies database migrations, then exits. api/worker start only after it succeeds.
+  migrate:
+    build: ./apps/api
+    image: pulseboard-api:latest
+    env_file: .env.production
+    environment: *api-env
+    command: ["alembic", "upgrade", "heads"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    image: pulseboard-api:latest
+    restart: unless-stopped
+    env_file: .env.production
+    environment: *api-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # Healthcheck is defined in apps/api/Dockerfile (GET /api/v1/health/live).
+
+  worker:
+    image: pulseboard-api:latest
+    restart: unless-stopped
+    env_file: .env.production
+    environment: *api-env
+    command: ["python", "-m", "app.workers.runner"]
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.workers.healthcheck"]
+      interval: 60s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        API_ORIGIN: http://api:8000
+        NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+    image: pulseboard-web:latest
+    restart: unless-stopped
+    environment:
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Nightly pg_dump -> /backups (gzip, kept BACKUP_KEEP_DAYS days), optionally copied to S3/R2/B2.
+  backup:
+    build:
+      context: .
+      dockerfile: deploy/backup/Dockerfile
+    image: pulseboard-backup:latest
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-pulseboard}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-pulseboard}
+      BACKUP_DIR: /backups
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

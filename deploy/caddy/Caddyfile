@@ -1,0 +1,59 @@
+# Caddy: automatic HTTPS for {$DOMAIN}. Certificates are stored in the caddy_data volume.
+{
+	email {$ACME_EMAIL}
+	# Client status pages on their own domains (status.client.com CNAME -> {$DOMAIN}): Caddy fetches a
+	# certificate on first visit, but only if the API says the domain is a VERIFIED status-page domain.
+	on_demand_tls {
+		ask http://api:8000/api/v1/edge/tls-ask
+	}
+}
+
+# Redirect www to the apex/app host if you point www at this server too:
+# www.{$DOMAIN} {
+# 	redir https://{$DOMAIN}{uri} permanent
+# }
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Per-request id, forwarded to the API (X-Request-ID) and echoed back for support tickets.
+	request_header X-Request-ID {http.request.uuid}
+
+	# API, payment webhooks and public report/status endpoints go straight to FastAPI.
+	handle /api/* {
+		reverse_proxy api:8000 {
+			health_uri /api/v1/health/live
+			health_interval 30s
+		}
+	}
+
+	# Everything else is the Next.js app (which also sets CSP/HSTS headers).
+	handle {
+		reverse_proxy web:3000
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Verified client status-page domains (see on_demand_tls above). Unknown hosts never get a certificate.
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	request_header X-Request-ID {http.request.uuid}
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

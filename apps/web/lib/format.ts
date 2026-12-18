@@ -5,6 +5,11 @@ export function setDisplayTimezone(zone: string | undefined) {
   tz = zone && zone !== "UTC" ? zone : zone === "UTC" ? "UTC" : undefined;
 }
 
+/** The zone every app page formats times in (the user's saved zone; undefined = browser, e.g. public pages). */
+export function displayTimezone(): string | undefined {
+  return tz;
+}
+
 export function fmtDateTime(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions = {}) {
   if (!iso) return "—";
   return new Date(iso).toLocaleString(undefined, {

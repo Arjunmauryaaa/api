@@ -40,6 +40,9 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
   // Hide the floating Next.js dev badge (development only; never shown in production).
   devIndicators: false,
+  // `next dev` only trusts `localhost` for its dev assets and HMR socket; opening the app at 127.0.0.1:3000 got
+  // 403s on /_next/* and hung on "Loading your workspace…". Allow the loopback IP too. Dev-only: production ignores it.
+  ...(isDev ? { allowedDevOrigins: ["127.0.0.1"] } : {}),
   turbopack: {
     root: __dirname,
     rules: {

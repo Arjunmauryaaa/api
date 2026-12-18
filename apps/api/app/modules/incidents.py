@@ -96,6 +96,7 @@ def incident_out(i: Incident, names: dict, fallback: dict | None = None) -> dict
         "monitor_name": names.get(i.monitor_id),
         "started_at": iso(i.started_at),
         "acknowledged_at": iso(i.acknowledged_at),
+        "acknowledged_by_name": names.get(i.acknowledged_by) if i.acknowledged_by else None,
         "resolved_at": iso(i.resolved_at),
         "duration_seconds": i.duration_seconds
         if i.duration_seconds is not None
@@ -116,6 +117,9 @@ def _names(ctx: WorkspaceContext, rows: list[Incident]) -> dict:
     names.update(dict(ctx.db.execute(select(Client.id, Client.name).where(Client.id.in_({r.client_id for r in rows}))).all()))
     names.update(dict(ctx.db.execute(select(Project.id, Project.name).where(Project.id.in_({r.project_id for r in rows}))).all()))
     names.update(dict(ctx.db.execute(select(Monitor.id, Monitor.name).where(Monitor.id.in_({r.monitor_id for r in rows}))).all()))
+    ackers = {r.acknowledged_by for r in rows if r.acknowledged_by}
+    if ackers:
+        names.update(dict(ctx.db.execute(select(User.id, User.full_name).where(User.id.in_(ackers))).all()))
     return names
 
 
@@ -218,6 +222,13 @@ def _transition(ctx: WorkspaceContext, incident_id: str, to: str, note: str | No
         i.status = "closed"
     label = {"acknowledged": "acknowledged", "investigating": "marked as investigating", "resolved": "resolved manually", "closed": "closed"}[to]
     manual_event(ctx.db, i, to, f"{ctx.user.full_name} {label}" + (f": {note}" if note else ""), ctx.user.id)
+    if to in ("acknowledged", "investigating"):
+        # team status change on a live incident: channels subscribed to incident.updated hear about it
+        from app.services.notifications import enqueue_incident_event
+
+        m = ctx.db.get(Monitor, i.monitor_id)
+        if m is not None:
+            enqueue_incident_event(ctx.db, i, m, "incident.updated")
     audit(ctx.db, ctx.ws_id, ctx.user.id, f"incident.{to}", "incident", i.id, f"Incident {label}")
     ctx.db.commit()
     return i

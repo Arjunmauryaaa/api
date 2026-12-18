@@ -6,7 +6,7 @@
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useReducedMotion } from "motion/react";
 import { cn } from "@/lib/cn";
-import { fmtMs, fmtPct, humanDuration } from "@/lib/format";
+import { displayTimezone, fmtMs, fmtPct, humanDuration } from "@/lib/format";
 import type { ReportData } from "@/lib/types";
 import { REPORT_KINDS } from "./shared";
 import { ReportDeepSection } from "@/components/app/analytics/report-deep";
@@ -19,11 +19,11 @@ function fmtDay(iso: string, opts: Intl.DateTimeFormatOptions = { month: "short"
 }
 function fmtLong(iso: string | null | undefined) {
   if (!iso) return "—";
-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric", timeZone: displayTimezone() });
 }
 function fmtShortDT(iso: string | null | undefined) {
   if (!iso) return "—";
-  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: displayTimezone() });
 }
 
 function uptimeTone(p: number | null | undefined) {
@@ -104,7 +104,7 @@ export function ReportView({ data, className }: { data: ReportData; className?: 
 
         <Section title="Monitored APIs">
           {data.monitors.length ? (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full border-collapse text-[13px]">
                 <thead>
                   <tr className="border-b border-line text-left text-[12px] text-muted">
@@ -144,7 +144,7 @@ export function ReportView({ data, className }: { data: ReportData; className?: 
 
         <Section title="Incidents">
           {data.incidents.length ? (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full border-collapse text-[13px]">
                 <thead>
                   <tr className="border-b border-line text-left text-[12px] text-muted">

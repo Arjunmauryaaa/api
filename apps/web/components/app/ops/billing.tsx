@@ -1,11 +1,11 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AlertTriangle, Check, FlaskConical, Minus, Receipt } from "lucide-react";
-import { api, ApiError, useApi } from "@/lib/api";
+import { AlertTriangle, Check, CreditCard, ExternalLink, FileDown, FlaskConical, Minus, Receipt } from "lucide-react";
+import { api, ApiError, download, useApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { fmtDate, fmtINR } from "@/lib/format";
-import type { Plan, Subscription } from "@/lib/types";
+import type { BillingProfile, Plan, Subscription } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { StatusBadge } from "@/components/ui/status";
@@ -15,8 +15,20 @@ import { Card, ConfirmDialog, EmptyState, ErrorState, FormError, PageHeader, Ske
 import { useSubscription } from "./hooks";
 import { Meter } from "./shared";
 
-type Invoice = { id: string; number: string; plan_code: string; amount: number; currency: string; status: string; period_start: string; period_end: string; created_at: string };
-type Overage = { resource: string; current: number; limit: number };
+type Invoice = {
+  id: string;
+  number: string;
+  plan_code: string;
+  amount: number;
+  currency: string;
+  status: string;
+  period_start: string;
+  period_end: string;
+  created_at: string;
+  receipt_url?: string | null;
+};
+type Overage = { resource: string; current: number; limit: number; message?: string };
+type CheckoutStart = { checkout_id: string | null; checkout_url: string | null; provider: string; changed?: boolean; subscription?: Subscription };
 
 const ORDER = ["free", "developer", "agency", "agency_pro"];
 const USAGE_KEYS: [string, string][] = [
@@ -47,7 +59,14 @@ const FEATURE_ROWS: [string, string][] = [
   ["audit_logs", "Audit logs"],
 ];
 
-const paise = (n: number) => fmtINR(n / 100);
+/** Amount in minor units (paise / cents) -> display string in its currency. */
+const money = (n: number, currency = "INR") =>
+  currency === "INR" ? fmtINR(n / 100) : new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: n % 100 ? 2 : 0 }).format(n / 100);
+/** Whole-unit catalogue price in the workspace's billing currency. */
+const planPrice = (p: Plan, cycle: "monthly" | "annual", currency: string) =>
+  currency === "USD" ? ((cycle === "annual" ? p.price_usd_annual : p.price_usd_monthly) ?? 0) : cycle === "annual" ? p.price_annual : p.price_monthly;
+const fmtPrice = (whole: number, currency: string) => money(whole * 100, currency);
+const PROVIDER_LABEL: Record<string, string> = { stripe: "Stripe (card)", razorpay: "Razorpay", sandbox: "Sandbox (test)" };
 
 export function BillingPage() {
   const { can, refresh } = useSession();
@@ -66,6 +85,8 @@ export function BillingPage() {
 
   const s = sub.data;
   const effective = s?.effective_plan ?? "free";
+  const currency = s?.currency ?? "INR";
+  const pendingName = s?.pending_plan_code ? plans.data?.find((p) => p.code === s.pending_plan_code)?.name ?? s.pending_plan_code.replace("_", " ") : null;
   const currentIdx = ORDER.indexOf(effective);
 
   const setSub = (d: Subscription) => {
@@ -77,7 +98,19 @@ export function BillingPage() {
     setBusy(p.code);
     setError(null);
     try {
-      const r = await api<{ checkout_id: string; checkout_url: string }>("/billing/checkout", { body: { plan_code: p.code, billing_cycle: cycle } });
+      const r = await api<CheckoutStart>("/billing/checkout", { body: { plan_code: p.code, billing_cycle: cycle } });
+      if (r.data.changed && r.data.subscription) {
+        // Existing Stripe/Razorpay subscription: the provider charges the prorated difference.
+        setSub(r.data.subscription);
+        toast({ kind: "success", title: "Change requested", description: r.message });
+        setBusy(null);
+        return;
+      }
+      if (r.data.provider !== "sandbox" && r.data.checkout_url) {
+        // Real provider: leave for its hosted payment page. The plan changes only after its verified webhook.
+        window.location.href = r.data.checkout_url;
+        return;
+      }
       let path = `/app/billing/checkout/${r.data.checkout_id}`;
       try {
         path = new URL(r.data.checkout_url, window.location.origin).pathname;
@@ -94,9 +127,12 @@ export function BillingPage() {
   const changePlan = async (p: Plan) => {
     setError(null);
     try {
-      const r = await api<Subscription & { checkout_url?: string; checkout_id?: string }>("/billing/change-plan", { body: { plan_code: p.code, billing_cycle: cycle } });
+      const r = await api<Subscription & { checkout_url?: string; checkout_id?: string; provider?: string }>("/billing/change-plan", {
+        body: { plan_code: p.code, billing_cycle: cycle },
+      });
       if (r.data.checkout_id) {
-        router.push(`/app/billing/checkout/${r.data.checkout_id}`);
+        if (r.data.provider && r.data.provider !== "sandbox" && r.data.checkout_url) window.location.href = r.data.checkout_url;
+        else router.push(`/app/billing/checkout/${r.data.checkout_id}`);
         return;
       }
       setSub(r.data);
@@ -107,6 +143,30 @@ export function BillingPage() {
         return;
       }
       toast({ kind: "error", title: "Couldn't change plan", description: e instanceof Error ? e.message : undefined });
+    }
+  };
+
+  const manage = async () => {
+    setBusy("portal");
+    try {
+      const r = await api<{ url: string }>("/billing/portal", { method: "POST" });
+      window.location.href = r.data.url;
+    } catch (e) {
+      toast({ kind: "error", title: "Couldn't open billing management", description: e instanceof Error ? e.message : undefined });
+      setBusy(null);
+    }
+  };
+
+  const keepPlan = async () => {
+    setBusy("keep");
+    try {
+      const r = await api<Subscription>("/billing/change-plan/cancel", { method: "POST" });
+      setSub(r.data);
+      toast({ kind: "success", title: r.message ?? "Scheduled change removed" });
+    } catch (e) {
+      toast({ kind: "error", title: "Couldn't undo the change", description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -156,7 +216,7 @@ export function BillingPage() {
                   {s.provider && (
                     <div>
                       <dt className="text-muted">Payment provider</dt>
-                      <dd className="mt-0.5 capitalize text-ink">{s.provider}</dd>
+                      <dd className="mt-0.5 text-ink">{PROVIDER_LABEL[s.provider] ?? s.provider}</dd>
                     </div>
                   )}
                 </dl>
@@ -180,10 +240,39 @@ export function BillingPage() {
                     )}
                   </Callout>
                 )}
-                {owner && effective !== "free" && !s.cancel_at_period_end && s.status !== "canceled" && (
-                  <button onClick={() => setCancelOpen(true)} className="mt-5 text-[12.5px] font-medium text-muted hover:text-bad">
-                    Cancel subscription
-                  </button>
+                {s.pending_plan_code && !s.cancel_at_period_end && (
+                  <Callout tone="warn">
+                    {s.provider === "stripe" || s.provider === "razorpay" ? (
+                      <>
+                        Change to <span className="font-medium">{pendingName}</span> ({s.pending_billing_cycle}) is waiting for confirmation from the payment provider.
+                      </>
+                    ) : (
+                      <>
+                        You&apos;ll switch to <span className="font-medium">{pendingName}</span> ({s.pending_billing_cycle}) on{" "}
+                        <span className="font-medium">{fmtDate(s.current_period_end)}</span>. You keep {s.plan_name} until then.
+                      </>
+                    )}
+                    {owner && s.provider !== "stripe" && s.provider !== "razorpay" && (
+                      <Button size="sm" variant="secondary" className="mt-2" onClick={keepPlan} loading={busy === "keep"}>
+                        Keep {s.plan_name}
+                      </Button>
+                    )}
+                  </Callout>
+                )}
+                <div className="mt-5 flex flex-wrap items-center gap-4">
+                  {owner && s.can_manage_billing && (
+                    <Button size="sm" variant="secondary" onClick={manage} loading={busy === "portal"}>
+                      <CreditCard className="size-3.5" aria-hidden /> Manage billing
+                    </Button>
+                  )}
+                  {owner && effective !== "free" && !s.cancel_at_period_end && s.status !== "canceled" && (
+                    <button onClick={() => setCancelOpen(true)} className="text-[12.5px] font-medium text-muted hover:text-bad">
+                      Cancel subscription
+                    </button>
+                  )}
+                </div>
+                {owner && s.can_manage_billing && (
+                  <p className="mt-2 text-[12px] text-muted">Update your card, download tax invoices or cancel on Stripe&apos;s secure page.</p>
                 )}
               </div>
               <div className="border-t border-line p-5 lg:border-t-0">
@@ -229,6 +318,7 @@ export function BillingPage() {
             ) : (
               <PlanTable
                 plans={plans.data}
+                currency={currency}
                 cycle={cycle}
                 effective={effective}
                 currentCycle={s.billing_cycle}
@@ -242,6 +332,8 @@ export function BillingPage() {
           </Card>
 
           {owner && s.provider === "sandbox" && <SandboxTools onDone={setSub} />}
+
+          {owner && <BillingDetails initial={s.billing_profile} />}
 
           {owner && (
             <Card pad={false} title="Invoices">
@@ -261,6 +353,9 @@ export function BillingPage() {
                       <Th>Period</Th>
                       <Th className="text-right">Amount</Th>
                       <Th>Status</Th>
+                      <Th>
+                        <span className="sr-only">Download</span>
+                      </Th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
@@ -272,7 +367,7 @@ export function BillingPage() {
                         <Td className="whitespace-nowrap font-mono text-[12.5px] tabular-nums text-muted">
                           {fmtDate(i.period_start)} – {fmtDate(i.period_end)}
                         </Td>
-                        <Td className="text-right font-mono text-[12.5px] tabular-nums">{paise(i.amount)}</Td>
+                        <Td className="text-right font-mono text-[12.5px] tabular-nums">{money(i.amount, i.currency)}</Td>
                         <Td>
                           {i.status === "paid" ? (
                             <StatusBadge status="operational" label="Paid" />
@@ -281,6 +376,22 @@ export function BillingPage() {
                           ) : (
                             <StatusBadge status="pending" label={i.status} />
                           )}
+                        </Td>
+                        <Td className="whitespace-nowrap text-right">
+                          <div className="flex items-center justify-end gap-3">
+                            {i.receipt_url && (
+                              <a href={i.receipt_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-accent hover:underline">
+                                Tax invoice <ExternalLink className="size-3" aria-hidden />
+                              </a>
+                            )}
+                            <button
+                              onClick={() => download(`/billing/invoices/${i.id}/pdf`, `${i.number}.pdf`).catch((e) => toast({ kind: "error", title: "Download failed", description: e.message }))}
+                              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-muted hover:text-ink"
+                              aria-label={`Download ${i.number} as PDF`}
+                            >
+                              <FileDown className="size-3.5" aria-hidden /> PDF
+                            </button>
+                          </div>
                         </Td>
                       </tr>
                     ))}
@@ -299,9 +410,11 @@ export function BillingPage() {
         description={
           downgrade?.code === "free"
             ? "Your subscription will cancel at the end of the current period and the workspace will move to Free limits."
-            : `Lower limits apply immediately. If you're using more than ${downgrade?.name} allows, we'll tell you what to reduce first.`
+            : downgrade?.code === effective
+              ? `You keep your current ${cycle === "monthly" ? "annual" : "monthly"} billing until ${fmtDate(s?.current_period_end)}, then switch to ${cycle} billing.`
+              : `You keep ${s?.plan_name} until ${fmtDate(s?.current_period_end)}, then move to ${downgrade?.name}. If you're using more than ${downgrade?.name} allows, we'll tell you what to reduce first.`
         }
-        confirmLabel={downgrade?.code === "free" ? "Cancel at period end" : `Switch to ${downgrade?.name}`}
+        confirmLabel={downgrade?.code === "free" ? "Cancel at period end" : downgrade?.code === effective ? `Switch to ${cycle} billing` : `Switch to ${downgrade?.name}`}
         danger
         onConfirm={async () => {
           if (downgrade) await changePlan(downgrade);
@@ -348,7 +461,7 @@ export function BillingPage() {
           <tbody className="divide-y divide-line">
             {overage?.items.map((o) => (
               <tr key={o.resource}>
-                <Td className="px-0 capitalize">{o.resource.replace(/_/g, " ")}</Td>
+                <Td className="px-0">{o.message ?? (o.resource === "workspaces" ? "Workspaces you own" : o.resource.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()))}</Td>
                 <Td className="text-right font-mono tabular-nums">{o.current}</Td>
                 <Td className="text-right font-mono tabular-nums">{o.limit}</Td>
                 <Td className="pr-0 text-right font-mono tabular-nums text-bad">{o.current - o.limit}</Td>
@@ -386,6 +499,7 @@ function Callout({ tone, children }: { tone: "bad" | "warn"; children: React.Rea
 
 function PlanTable({
   plans,
+  currency,
   cycle,
   effective,
   currentCycle,
@@ -396,6 +510,7 @@ function PlanTable({
   currentIdx,
 }: {
   plans: Plan[];
+  currency: string;
   cycle: "monthly" | "annual";
   effective: string;
   currentCycle: string;
@@ -417,7 +532,7 @@ function PlanTable({
             </th>
             {sorted.map((p) => {
               const current = p.code === effective;
-              const price = cycle === "annual" ? p.price_annual : p.price_monthly;
+              const price = planPrice(p, cycle, currency);
               return (
                 <th key={p.code} scope="col" className={cn("px-4 py-4 text-left font-normal", current && "bg-accent-soft/60")}>
                   <p className="flex items-center gap-2 text-[14px] font-semibold text-ink">
@@ -425,10 +540,10 @@ function PlanTable({
                     {current && <span className="rounded-full bg-accent px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-wide text-white">Current</span>}
                   </p>
                   <p className="mt-1.5">
-                    <span className="font-mono text-[20px] font-semibold tabular-nums text-ink">{price === 0 ? fmtINR(0) : fmtINR(price)}</span>
-                    <span className="text-[12px] text-muted"> / {cycle === "annual" ? "year" : "month"}</span>
+                    <span className="font-mono text-[20px] font-semibold tabular-nums text-ink">{price === 0 ? "Free" : fmtPrice(price, currency)}</span>
+                    {price > 0 && <span className="text-[12px] text-muted"> / {cycle === "annual" ? "year" : "month"}</span>}
                   </p>
-                  {cycle === "annual" && price > 0 && <p className="text-[11.5px] text-muted">≈ {fmtINR(Math.round(price / 12))} per month</p>}
+                  {cycle === "annual" && price > 0 && <p className="text-[11.5px] text-muted">≈ {fmtPrice(Math.round(price / 12), currency)} per month</p>}
                   <p className="mt-2 text-[12px] leading-snug text-muted">{p.description}</p>
                 </th>
               );
@@ -475,7 +590,7 @@ function PlanTable({
                   action =
                     p.code !== "free" && cycle !== currentCycle ? (
                       <Button size="sm" variant="secondary" onClick={() => (cycle === "annual" ? onUpgrade(p) : onDowngrade(p))} loading={busy === p.code}>
-                        Switch to {cycle}
+                        Switch to {cycle === "annual" ? "annual" : "monthly"} billing
                       </Button>
                     ) : (
                       <span className="text-[12.5px] text-muted">Your plan</span>
@@ -552,5 +667,67 @@ function SandboxTools({ onDone }: { onDone: (s: Subscription) => void }) {
         </div>
       ) : null}
     </section>
+  );
+}
+
+/* ------------------------------------------------------------------ billing details (invoice recipient, GST/VAT) */
+function BillingDetails({ initial }: { initial?: BillingProfile }) {
+  const toast = useToast();
+  const empty: BillingProfile = { name: "", email: "", address: "", country: "", tax_id: "" };
+  const [v, setV] = useState<BillingProfile>({ ...empty, ...initial });
+  const [saved, setSaved] = useState<BillingProfile>({ ...empty, ...initial });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const dirty = JSON.stringify(v) !== JSON.stringify(saved);
+  const set = (k: keyof BillingProfile) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.target.value });
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<BillingProfile>("/billing/profile", { method: "PUT", body: v });
+      setV(r.data);
+      setSaved(r.data);
+      toast({ kind: "success", title: "Billing details saved", description: r.message });
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const input = "h-9 w-full rounded-[8px] border border-line bg-surface px-3 text-[13.5px] text-ink outline-none focus:border-accent";
+  return (
+    <form onSubmit={save}>
+      <Card title="Billing details" action={<span className="text-[12px] text-muted">Shown on your invoices</span>}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink">
+            Company or name
+            <input className={input} value={v.name} onChange={set("name")} maxLength={200} autoComplete="organization" />
+          </label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink">
+            Billing email
+            <input className={input} type="email" value={v.email} onChange={set("email")} maxLength={320} autoComplete="email" />
+          </label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink sm:col-span-2">
+            Address
+            <textarea className={cn(input, "h-auto min-h-[64px] py-2")} value={v.address} onChange={set("address")} maxLength={600} rows={2} autoComplete="street-address" />
+          </label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink">
+            Country
+            <input className={input} value={v.country} onChange={set("country")} maxLength={60} autoComplete="country-name" />
+          </label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink">
+            GSTIN or VAT number <span className="font-normal text-muted">(optional)</span>
+            <input className={cn(input, "font-mono uppercase")} value={v.tax_id} onChange={set("tax_id")} maxLength={40} placeholder="29ABCDE1234F1Z5" />
+          </label>
+        </div>
+        <div className="mt-5 flex items-center justify-end gap-3 border-t border-line pt-4">
+          <FormError error={error} />
+          <Button type="submit" variant="secondary" loading={busy} disabled={!dirty}>
+            Save billing details
+          </Button>
+        </div>
+      </Card>
+    </form>
   );
 }

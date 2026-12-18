@@ -17,8 +17,10 @@ import { HistoryTab, reasonOf } from "@/components/app/monitoring/monitor-detail
 import { ResponsesTab } from "@/components/app/monitoring/monitor-detail/responses-tab";
 import { SettingsTab } from "@/components/app/monitoring/monitor-detail/settings-tab";
 import { ValidationTab } from "@/components/app/monitoring/monitor-detail/validation-tab";
+import { MonitorAnalyticsTab } from "@/components/app/analytics/monitor-analytics";
+import { NeedsCredentialsCallout } from "@/components/app/import/needs-credentials";
 
-type TabId = "overview" | "history" | "validation" | "responses" | "settings";
+type TabId = "overview" | "analytics" | "history" | "validation" | "responses" | "settings";
 const RANGE_LABEL: Record<RangeValue, string> = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "90d": "90 days" };
 
 export default function MonitorDetailPage() {
@@ -26,7 +28,10 @@ export default function MonitorDetailPage() {
   const router = useRouter();
   const toast = useToast();
   const { can } = useSession();
-  const [tab, setTab] = useState<TabId>("overview");
+  // `?tab=analytics` deep-links into the analytics tab (from /app/analytics lists).
+  const [tab, setTab] = useState<TabId>(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "analytics" ? "analytics" : "overview",
+  );
   const [range, setRange] = useState<RangeValue>("24h");
   const [busy, setBusy] = useState<null | "pause" | "resume" | "run">(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -122,6 +127,7 @@ export default function MonitorDetailPage() {
   const s = stats.data;
   const tabs: { id: TabId; label: string }[] = [
     { id: "overview", label: "Overview" },
+    { id: "analytics", label: "Analytics" },
     { id: "history", label: "Check history" },
     { id: "validation", label: "Response validation" },
     { id: "responses", label: "Response history" },
@@ -193,6 +199,12 @@ export default function MonitorDetailPage() {
       {actionError != null && (
         <div className="mb-4">
           <FormError error={actionError} />
+        </div>
+      )}
+
+      {m.setup_state === "needs_credentials" && (
+        <div className="mb-5">
+          <NeedsCredentialsCallout monitor={m} />
         </div>
       )}
 
@@ -271,6 +283,7 @@ export default function MonitorDetailPage() {
             )}
           </div>
         )}
+        {tab === "analytics" && <MonitorAnalyticsTab monitorId={m.id} />}
         {tab === "history" && <HistoryTab key={historyKey} monitorId={m.id} />}
         {tab === "validation" && <ValidationTab key={m.id} monitor={m} sub={sub.data} onSaved={detail.setData} onReload={detail.reload} />}
         {tab === "responses" && <ResponsesTab key={historyKey} monitorId={m.id} />}

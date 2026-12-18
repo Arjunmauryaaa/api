@@ -9,8 +9,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.exceptions import AppError
 from app.models import Client, Incident, Monitor, MonitorResult, Project, Report, Workspace
-from app.services.entitlements import has_feature
+from app.services.analytics import report_deep
+from app.services.entitlements import entitlements, has_feature
 
 
 def _iso(d: datetime | None) -> str | None:
@@ -124,6 +126,12 @@ def build_snapshot(db: Session, report: Report) -> dict[str, Any]:
             )
 
     branded = has_feature(db, ws.id, "branded_reports")
+    # Deep, client-safe analytics (aggregates only: no URLs, headers, credentials, bodies or error messages).
+    try:
+        history = entitlements(db, ws.id)["limits"]["history_days"]
+        deep = report_deep(db, ws, report.client_id, report.project_id, start, end, history)
+    except AppError:  # e.g. the whole period is outside the plan's history
+        deep = None
     return {
         "agency": {
             "name": ws.name,
@@ -149,6 +157,7 @@ def build_snapshot(db: Session, report: Report) -> dict[str, Any]:
         "monitors": mon_rows,
         "incidents": inc_rows,
         "daily": daily,
+        "deep": deep,
         "generated_at": _iso(now),
         "methodology": (
             "Uptime is the share of scheduled and manual checks that did not fail during the period. "
@@ -249,6 +258,68 @@ def render_pdf(data: dict[str, Any]) -> bytes:
     story.append(Paragraph("Summary", h2))
     story.append(Paragraph(" ".join(summary_lines), body))
 
+    deep = data.get("deep") or None
+    w = A4[0] - 36 * mm
+    table_style = [
+        ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8), ("TEXTCOLOR", (0, 0), (-1, 0), muted),
+        ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5), ("LINEBELOW", (0, 0), (-1, -1), 0.5, line),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]
+
+    def ms(v):
+        return f"{v:.0f} ms" if v is not None else "—"
+
+    if deep:
+        sla = deep.get("sla") or {}
+        health = deep.get("health") or {}
+        story.append(Paragraph("Service level", h2))
+        if sla.get("achieved_pct") is not None:
+            verdict = "met" if sla.get("met") else "not met"
+            sla_line = (
+                f"<b>SLA target {sla['target_pct']:.2f}% · achieved {sla['achieved_pct']:.3f}% · {verdict}.</b> "
+                f"Allowed downtime for the period: {_fmt_dur(int(sla['allowed_downtime_seconds']))}; "
+                f"estimated downtime per API: {_fmt_dur(int(sla.get('actual_downtime_seconds') or 0))} "
+                f"({sla.get('monitors_meeting_target', 0)} of {sla.get('monitors_total', 0)} APIs within budget)."
+            )
+        else:
+            sla_line = f"SLA target {sla.get('target_pct', 99.9):.2f}%: no checks were recorded in this period."
+        story.append(Paragraph(sla_line, body))
+        if health.get("grade"):
+            story.append(Spacer(1, 4))
+            story.append(Paragraph(f"Health grade <b>{health['grade']}</b> ({health['score']:.0f}/100), combining uptime, "
+                                   "p95 latency against each API's threshold, open incidents and breaking changes.", body))
+        k = deep.get("kpis") or {}
+        deltas = []
+        for key, label, fmt in (("uptime_pct", "uptime", "{:+.3f} pts"), ("p95_latency_ms", "p95 latency", "{:+.0f} ms"),
+                                ("incidents", "incidents", "{:+.0f}"), ("mttr_seconds", "MTTR", None)):
+            ch = (k.get(key) or {}).get("change")
+            if ch is None:
+                continue
+            deltas.append(f"{label} {(_fmt_dur(abs(int(ch))) if fmt is None else fmt.format(ch))}"
+                          + (" (longer)" if fmt is None and ch > 0 else " (shorter)" if fmt is None and ch < 0 else ""))
+        if deltas:
+            story.append(Spacer(1, 4))
+            story.append(Paragraph("Versus the previous period: " + "; ".join(deltas) + ".", small))
+        tb = deep.get("timing_breakdown") or {}
+        if tb.get("total_ms") is not None:
+            story.append(Spacer(1, 4))
+            story.append(Paragraph(
+                f"Average response time breakdown: DNS {ms(tb.get('dns_ms'))}, connect {ms(tb.get('connect_ms'))}, "
+                f"TLS {ms(tb.get('tls_ms'))}, server time to first byte {ms(tb.get('ttfb_ms'))}, "
+                f"download {ms(tb.get('transfer_ms'))}.", small))
+
+        if deep.get("monitors"):
+            story.append(Paragraph("Latency percentiles", h2))
+            prow = [["API", "Uptime", "p50", "p95", "p99", "Apdex"]]
+            for m in deep["monitors"]:
+                prow.append([Paragraph(e(m["name"] or ""), body),
+                             f"{m['uptime_pct']:.2f}%" if m["uptime_pct"] is not None else "—",
+                             ms(m["p50_latency_ms"]), ms(m["p95_latency_ms"]), ms(m["p99_latency_ms"]),
+                             f"{m['apdex']:.2f}" if m.get("apdex") is not None else "—"])
+            pt = Table(prow, colWidths=[w * 0.36, w * 0.13, w * 0.12, w * 0.13, w * 0.13, w * 0.13], repeatRows=1)
+            pt.setStyle(TableStyle(table_style + [("ALIGN", (1, 0), (-1, -1), "RIGHT")]))
+            story.append(pt)
+
     if data["daily"]:
         story.append(Paragraph("Daily uptime", h2))
         d = Drawing(A4[0] - 36 * mm, 120)
@@ -308,6 +379,13 @@ def render_pdf(data: dict[str, Any]) -> bytes:
         story.append(it)
     else:
         story.append(Paragraph("No incidents were recorded during this period.", body))
+    if deep and deep.get("incidents"):
+        mttr = deep.get("mttr_seconds")
+        story.append(Spacer(1, 4))
+        story.append(Paragraph(
+            f"Mean time to resolve: {_fmt_dur(int(mttr)) if mttr is not None else '—'} across "
+            f"{sum(1 for i in deep['incidents'] if i.get('resolved_at'))} resolved incident(s). "
+            f"Breaking API changes detected: {deep.get('breaking_changes', 0)}.", small))
 
     story.append(Spacer(1, 16))
     story.append(Paragraph(e(data["methodology"]), small))

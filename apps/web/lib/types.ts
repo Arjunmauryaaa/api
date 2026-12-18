@@ -95,6 +95,9 @@ export type MonitorSummary = {
   last_error: string | null;
   consecutive_failures: number;
   created_at: string;
+  setup_state?: "ready" | "needs_credentials";
+  setup_note?: string | null;
+  setup_auth?: { label?: string | null; scheme_key?: string | null; type?: string | null; header_name?: string | null; requested_to?: string[]; requested_at?: string | null } | null;
 };
 
 export type MonitorDetail = MonitorSummary & {
@@ -256,6 +259,8 @@ export type ReportData = {
   daily: { date: string; uptime_pct: number | null; avg_latency_ms: number | null; checks: number }[];
   generated_at: string;
   methodology: string;
+  /** Deep client-safe analytics (newer snapshots only). */
+  deep?: ReportDeep | null;
 };
 
 export type Report = {
@@ -300,4 +305,220 @@ export type Subscription = {
   limits: Record<string, number>;
   features: Record<string, boolean>;
   usage: Record<string, number>;
+};
+
+/* ---------------------------------------------------------------- Deep analytics (/analytics/*)
+ * Mirrors apps/api/app/services/analytics.py. Fields are optional-tolerant: the backend may add
+ * fields; consumers must use optional chaining and treat null as "no data". */
+export type AnalyticsRange = "24h" | "7d" | "30d" | "90d";
+export type Kpi = { current: number | null; previous: number | null; change: number | null; change_pct?: number | null };
+export type AnalyticsWindow = {
+  range: string;
+  from: string;
+  to: string;
+  bucket_seconds: number;
+  clamped_to_plan_history?: boolean;
+  history_days?: number;
+  previous_period?: { from: string; to: string; clamped_to_plan_history?: boolean } | null;
+  timezone?: string;
+  /** "rollup_hourly": percentiles are interpolated from hourly bins (≈5%); counts stay exact. */
+  data_source?: "raw" | "rollup_hourly";
+};
+export type HealthGrade = "A" | "B" | "C" | "D" | "F";
+export type HealthComponents = { uptime?: number; latency?: number; degraded?: number; incidents?: number; changes?: number; latency_ratio?: number | null };
+export type SparkPoint = { t: string; v: number | null; p95?: number | null };
+export type AnalyticsSeriesPoint = { t: string; checks: number; failures: number; degraded: number; uptime_pct: number | null; p50: number | null; p95: number | null; avg: number | null };
+export type AnalyticsIncident = {
+  id: string;
+  title: string;
+  status: string;
+  severity: string;
+  cause: string | null;
+  monitor_id?: string;
+  monitor_name?: string;
+  client_id?: string;
+  client_name?: string;
+  started_at: string;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  duration_seconds: number | null;
+  ongoing: boolean;
+};
+export type ClientRollup = {
+  id: string;
+  name: string;
+  monitors: number;
+  checks: number;
+  failed_checks: number;
+  uptime_pct: number | null;
+  prev_uptime_pct: number | null;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  avg_latency_ms: number | null;
+  apdex: number | null;
+  incidents: number;
+  open_incidents: number;
+  breaking_changes?: number;
+  worst_status: string;
+  health_score: number | null;
+  health_grade: HealthGrade | null;
+  health_components?: HealthComponents | null;
+  sparkline?: SparkPoint[];
+};
+export type ProjectRollup = Omit<ClientRollup, "sparkline"> & { environment?: string | null };
+export type TopMonitor = {
+  id: string;
+  name: string;
+  client_id: string | null;
+  client_name: string | null;
+  metric: string;
+  value: number | null;
+  checks: number;
+  p95_latency_ms?: number | null;
+  failed_checks?: number;
+  failure_rate_pct?: number | null;
+};
+export type ErrorBreakdownRow = { error_type: string; count: number; pct_of_failures: number | null; monitors?: number; last_seen?: string | null };
+export type StatusCodes = {
+  total: number;
+  classes: { class: string; count: number; pct: number | null }[];
+  codes: { code: number; class: string; count: number; pct: number | null }[];
+};
+export type CalendarDay = { date: string; uptime_pct: number | null; checks: number; failures?: number; degraded?: number; avg_latency_ms?: number | null; incident_count?: number };
+export type SlaBlock = {
+  target_pct: number;
+  achieved_pct: number | null;
+  met: boolean | null;
+  window_seconds: number;
+  allowed_downtime_seconds: number;
+  actual_downtime_seconds: number | null;
+  error_budget_remaining_seconds: number | null;
+  error_budget_used_pct: number | null;
+  worst_monitor_downtime_seconds?: number | null;
+  monitors_meeting_target?: number;
+  monitors_total?: number;
+  per_monitor?: { monitor_id?: string; monitor_name: string; downtime_seconds: number; spans: number; longest_span_seconds: number; met: boolean }[];
+  method?: string;
+};
+export type PortfolioAnalytics = AnalyticsWindow & {
+  kpis: Record<string, Kpi | undefined>;
+  monitors_by_status?: Record<string, number>;
+  monitors_scheduling_paused?: number;
+  series: AnalyticsSeriesPoint[];
+  clients: ClientRollup[];
+  top_slowest: TopMonitor[];
+  top_failing: TopMonitor[];
+  error_breakdown: ErrorBreakdownRow[];
+  status_codes: StatusCodes;
+  recent_incidents: AnalyticsIncident[];
+};
+export type MonitorRollup = {
+  id: string;
+  name: string;
+  method: string;
+  project_id: string;
+  project_name: string;
+  archived?: boolean;
+  is_paused?: boolean;
+  interval_seconds?: number;
+  apdex_threshold_ms?: number;
+  checks: number;
+  failures: number;
+  degraded: number;
+  uptime_pct: number | null;
+  prev_uptime_pct: number | null;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  avg_latency_ms: number | null;
+  apdex: number | null;
+  incidents: number;
+  open_incidents: number;
+  last_status: string;
+  last_outcome?: string | null;
+  last_status_code?: number | null;
+  last_latency_ms?: number | null;
+  last_checked_at?: string | null;
+  sparkline?: SparkPoint[];
+};
+export type ClientAnalytics = PortfolioAnalytics & {
+  client: { id: string; name: string; website?: string | null; status?: string; timezone?: string; health_score: number | null; health_grade: HealthGrade | null; health_components?: HealthComponents | null };
+  projects: ProjectRollup[];
+  monitors: MonitorRollup[];
+  uptime_calendar: CalendarDay[];
+  sla: SlaBlock;
+};
+export type LatencyPoint = { t: string; p50: number | null; p95: number | null; p99: number | null; min: number | null; max: number | null; avg: number | null; count: number; failures: number; degraded: number };
+export type TimingAvg = { dns_ms: number | null; connect_ms: number | null; tls_ms: number | null; ttfb_ms: number | null; transfer_ms: number | null; total_ms?: number | null };
+export type HeatCell = { weekday: number; hour: number; checks: number; avg_latency: number | null; failure_rate: number | null };
+export type RecentCheck = {
+  id: string;
+  checked_at: string;
+  trigger?: string;
+  outcome: string;
+  status_code: number | null;
+  latency_ms: number | null;
+  dns_ms: number | null;
+  connect_ms: number | null;
+  tls_ms: number | null;
+  ttfb_ms: number | null;
+  transfer_ms: number | null;
+  response_bytes: number | null;
+  error_type: string | null;
+  validation_passed: boolean | null;
+  failure_count?: number;
+  change_severity: string | null;
+  region?: string;
+};
+export type ChangeEvent = { checked_at: string; severity: string; summary: string; changes?: { kind?: string; path?: string; severity?: string }[] };
+export type MonitorAnalytics = AnalyticsWindow & {
+  monitor: {
+    id: string;
+    name: string;
+    method: string;
+    kind?: string;
+    client_id: string;
+    client_name: string;
+    project_id: string;
+    project_name: string;
+    interval_seconds: number;
+    apdex_threshold_ms: number | null;
+    max_response_ms?: number | null;
+    is_paused?: boolean;
+    archived?: boolean;
+    last_status?: string;
+    last_outcome?: string | null;
+    last_checked_at?: string | null;
+  };
+  kpis: Record<string, Kpi | undefined>;
+  last_status?: string;
+  latency_series: LatencyPoint[];
+  timing_breakdown: { avg: TimingAvg; series: (TimingAvg & { t: string })[] };
+  histogram: { bin: string; min_ms: number; max_ms: number | null; count: number; pct: number | null }[];
+  status_codes: StatusCodes;
+  error_types: ErrorBreakdownRow[];
+  heatmap: { timezone: string; weekdays: string[]; hours: number[]; cells: HeatCell[][] };
+  uptime_calendar: CalendarDay[];
+  sla: SlaBlock;
+  assertion_failures: { label: string; rule?: string | null; path?: string | null; operator?: string | null; kind?: string | null; count: number; first_seen?: string | null; last_seen: string | null; example_message?: string | null }[];
+  changes: { checks_by_severity?: Record<string, number>; events_by_severity?: Record<string, number>; recent: ChangeEvent[] };
+  response_size_series: { t: string; avg_bytes: number | null; min_bytes: number | null; max_bytes: number | null; count: number }[];
+  incidents: AnalyticsIncident[];
+  recent_checks: RecentCheck[];
+};
+/** Client-safe `deep` section of a report snapshot (`report_deep` in the backend). */
+export type ReportDeep = {
+  version?: number;
+  timezone?: string;
+  period?: { from: string; to: string };
+  previous_period?: { from: string | null; to: string | null; available: boolean };
+  health?: { score: number | null; grade: HealthGrade | null; components?: HealthComponents | null };
+  kpis?: Record<string, Kpi | undefined>;
+  sla?: SlaBlock;
+  uptime_calendar?: CalendarDay[];
+  monitors?: { name: string | null; project: string | null; method: string | null; checks: number; failed_checks: number; uptime_pct: number | null; avg_latency_ms: number | null; p50_latency_ms: number | null; p95_latency_ms: number | null; p99_latency_ms: number | null; apdex: number | null }[];
+  timing_breakdown?: TimingAvg;
+  status_codes?: StatusCodes;
+  incidents?: { title: string; monitor: string; cause: string; severity: string; status: string; started_at: string; resolved_at: string | null; duration_seconds: number | null }[];
+  mttr_seconds?: number | null;
+  breaking_changes?: number;
 };

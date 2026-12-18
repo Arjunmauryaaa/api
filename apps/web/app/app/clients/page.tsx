@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, Plus, SearchX } from "lucide-react";
+import { Building2, Plus, SearchX, Upload } from "lucide-react";
 import { useState } from "react";
 import { useApi } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 import type { Client } from "@/lib/types";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Tag } from "@/components/ui/status";
 import { useSession } from "@/components/app/session";
 import { EmptyState, ErrorState, PageHeader, Pagination, SkeletonRows, TableWrap, Td, Th } from "@/components/app/ui";
@@ -93,9 +93,14 @@ export default function ClientsPage() {
               description="Clients group the projects and API monitors you run for each customer."
               action={
                 canManage ? (
-                  <Button onClick={() => setAdding(true)}>
-                    <Plus className="size-4" /> Add your first client
-                  </Button>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button onClick={() => setAdding(true)}>
+                      <Plus className="size-4" /> Add your first client
+                    </Button>
+                    <ButtonLink variant="secondary" href="/app/monitors/import">
+                      <Upload className="size-4" /> Import APIs
+                    </ButtonLink>
+                  </div>
                 ) : undefined
               }
             />

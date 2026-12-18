@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { FolderKanban, Plus, SearchX } from "lucide-react";
+import { FolderKanban, Plus, SearchX, Upload } from "lucide-react";
 import { useState } from "react";
 import { useApi } from "@/lib/api";
 import { ENVIRONMENTS } from "@/lib/format";
@@ -110,9 +110,14 @@ export default function ProjectsPage() {
               description="A project is one application or environment, like “Checkout API · Production”."
               action={
                 canManage ? (
-                  <Button onClick={() => setAdding(true)}>
-                    <Plus className="size-4" /> Add your first project
-                  </Button>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button onClick={() => setAdding(true)}>
+                      <Plus className="size-4" /> Add your first project
+                    </Button>
+                    <ButtonLink variant="secondary" href="/app/monitors/import">
+                      <Upload className="size-4" /> Import APIs
+                    </ButtonLink>
+                  </div>
                 ) : undefined
               }
             />

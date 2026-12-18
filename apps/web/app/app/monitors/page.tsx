@@ -2,7 +2,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Activity, Archive, FolderInput, Pause, Play, Plus, SearchX, X } from "lucide-react";
+import { Activity, Archive, FolderInput, Pause, Play, Plus, SearchX, Upload, X } from "lucide-react";
 import { api, buildQuery, useApi } from "@/lib/api";
 import { ENVIRONMENTS } from "@/lib/format";
 import type { MonitorSummary, Project } from "@/lib/types";
@@ -95,9 +95,14 @@ function MonitorsView() {
         description="Every endpoint you check for your clients, worst status first."
         actions={
           canManage && (
-            <ButtonLink href={filters.project_id ? `/app/monitors/new?project_id=${filters.project_id}` : "/app/monitors/new"}>
-              <Plus className="size-4" /> Add monitor
-            </ButtonLink>
+            <>
+              <ButtonLink variant="secondary" href={filters.project_id ? `/app/monitors/import?project_id=${filters.project_id}` : "/app/monitors/import"}>
+                <Upload className="size-4" /> Import APIs
+              </ButtonLink>
+              <ButtonLink href={filters.project_id ? `/app/monitors/new?project_id=${filters.project_id}` : "/app/monitors/new"}>
+                <Plus className="size-4" /> Add monitor
+              </ButtonLink>
+            </>
           )
         }
       />
@@ -172,12 +177,17 @@ function MonitorsView() {
             <EmptyState
               icon={Activity}
               title="No monitors yet"
-              description="Monitors check an endpoint on a schedule and validate its response."
+              description="Monitors check an endpoint on a schedule and validate its response. Already have a Postman collection, API docs or a list of links? Import them all at once."
               action={
                 canManage && (
-                  <ButtonLink href="/app/monitors/new">
-                    <Plus className="size-4" /> Add your first monitor
-                  </ButtonLink>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <ButtonLink href="/app/monitors/import">
+                      <Upload className="size-4" /> Import APIs
+                    </ButtonLink>
+                    <ButtonLink variant="secondary" href="/app/monitors/new">
+                      <Plus className="size-4" /> Add one by hand
+                    </ButtonLink>
+                  </div>
                 )
               }
             />

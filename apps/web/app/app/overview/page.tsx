@@ -12,6 +12,8 @@ import { ChartSkeleton, IncidentsChart, LatencyChart, OutcomesChart, StatusDistr
 import { HealthBadge } from "@/components/app/monitoring/controls";
 import { ApiNetwork } from "@/components/motion/api-network";
 import { Stagger, StaggerItem } from "@/components/motion/page-transition";
+import { PortfolioHealthStrip } from "@/components/app/analytics/portfolio-strip";
+import { NeedsCredentialsNotice } from "@/components/app/import/needs-credentials";
 
 export default function OverviewPage() {
   const { user, can } = useSession();
@@ -42,6 +44,9 @@ export default function OverviewPage() {
         <FirstRun clients={data.counts.clients} projects={data.counts.projects} canManage={can("manage")} />
       ) : (
         <div className={loading ? "opacity-70 transition-opacity" : "transition-opacity"} aria-busy={loading}>
+          <div className="mb-5 empty:hidden">
+            <NeedsCredentialsNotice />
+          </div>
           <StatRow>
             <Stat label="Clients" value={data.counts.clients} />
             <Stat label="Projects" value={data.counts.projects} />
@@ -52,6 +57,8 @@ export default function OverviewPage() {
             <Stat label="Overall uptime" value={fmtPct(data.uptime_pct)} sub={`${data.total_checks.toLocaleString()} checks`} />
             <Stat label="Avg latency" value={fmtMs(data.avg_latency_ms)} sub={data.p95_latency_ms != null ? `p95 ${fmtMs(data.p95_latency_ms)}` : undefined} />
           </StatRow>
+
+          <PortfolioHealthStrip />
 
           <Stagger className="mt-5 flex flex-col gap-5" delay={0.12} step={0.07}>
             <StaggerItem className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">

@@ -9,7 +9,8 @@ from app.core.config import get_settings
 from app.core.database import get_engine
 from app.core.exceptions import install_handlers, ok
 from app.core.logging import setup_logging
-from app.modules import auth, billing, clients, incidents, monitors, notifications, overview, public, reports, workspaces
+from app.modules import analytics, auth, billing, clients, incidents, monitors, notifications, overview, public, reports, workspaces
+from app.modules import imports as imports_module
 
 API = "/api/v1"
 
@@ -52,8 +53,10 @@ def create_app() -> FastAPI:
         reports.public_router,
         billing.router,
         overview.router,
+        analytics.router,
         public.router,
         public.dev_router,
+        imports_module.router,
     ):
         app.include_router(r, prefix=API)
 

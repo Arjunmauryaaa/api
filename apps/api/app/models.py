@@ -189,6 +189,11 @@ class Monitor(IdMixin, TimestampMixin, Base):
     last_status_code: Mapped[int | None] = mapped_column(Integer)
     last_error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="SET NULL"))
+    # setup: "ready" monitors can run; "needs_credentials" monitors are never scheduled until a developer adds them
+    setup_state: Mapped[str] = mapped_column(String(24), default="ready", server_default="ready", nullable=False)
+    setup_note: Mapped[str | None] = mapped_column(Text)
+    # which sign-in is missing: {"type", "header_name", "label", "scheme_key", "requested_to", "requested_at"}
+    setup_auth: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class MonitorCredential(IdMixin, TimestampMixin, Base):
@@ -472,6 +477,25 @@ class AuditLog(IdMixin, TimestampMixin, Base):
     target_id: Mapped[str | None] = mapped_column(String(64))
     summary: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+
+
+# ============================== imports ==============================
+class ImportSession(IdMixin, TimestampMixin, Base):
+    """A parsed API import awaiting review. Candidates never contain secrets; those are in secrets_encrypted."""
+
+    __tablename__ = "import_sessions"
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id", ondelete="SET NULL"))
+    source_format: Mapped[str] = mapped_column(String(24), nullable=False)
+    source_name: Mapped[str | None] = mapped_column(String(500))
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    endpoint_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, nullable=False)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    samples: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    secrets_encrypted: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AppMeta(Base):

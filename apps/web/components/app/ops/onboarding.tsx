@@ -251,6 +251,9 @@ function Checklist({ ws, firstName, canManage, justCreated }: { ws: Created; fir
                   <a href={`/app/monitors/new?project_id=${project.id}`} className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-accent px-3.5 text-sm font-medium text-white hover:bg-accent-hover">
                     Add your first API monitor <ArrowRight className="size-4" aria-hidden />
                   </a>
+                  <a href={`/app/monitors/import?project_id=${project.id}`} className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-line bg-surface px-3.5 text-sm font-medium text-ink hover:bg-bg">
+                    Or import from Postman, API docs or a list
+                  </a>
                 </div>
               </div>
             )}

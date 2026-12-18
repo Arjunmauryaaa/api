@@ -385,6 +385,9 @@ def monitor_out(db: Session, m: Monitor, names: dict | None = None, full: bool =
         "last_error": m.last_error,
         "consecutive_failures": m.consecutive_failures,
         "created_at": iso(m.created_at),
+        "setup_state": m.setup_state,
+        "setup_note": m.setup_note,
+        "setup_auth": _setup_auth_public(m.setup_auth),
     }
     if full:
         cred = db.execute(select(MonitorCredential).where(MonitorCredential.monitor_id == m.id)).scalar_one_or_none()
@@ -441,6 +444,12 @@ def monitor_out(db: Session, m: Monitor, names: dict | None = None, full: bool =
     return out
 
 
+def _setup_auth_public(a: dict | None) -> dict | None:
+    if not a:
+        return None
+    return {k: a.get(k) for k in ("type", "header_name", "label", "scheme_key", "requested_to", "requested_at") if k in a}
+
+
 def _api_key_header(cred: MonitorCredential | None) -> str | None:
     if not cred or cred.auth_type != "api_key":
         return None
@@ -480,6 +489,7 @@ def list_monitors(
     environment: str | None = Query(None, max_length=32),
     status: str | None = Query(None, pattern="^(operational|degraded|down|paused|pending)$"),
     kind: str | None = Query(None, pattern="^(api|dependency)$"),
+    setup_state: str | None = Query(None, pattern="^(ready|needs_credentials)$"),
     q: str | None = Query(None, max_length=100),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
@@ -494,6 +504,8 @@ def list_monitors(
         stmt = stmt.where(Monitor.project_id.in_(select(Project.id).where(Project.environment == environment.lower())))
     if kind:
         stmt = stmt.where(Monitor.kind == kind)
+    if setup_state:
+        stmt = stmt.where(Monitor.setup_state == setup_state)
     if status == "paused":
         stmt = stmt.where(Monitor.is_paused.is_(True))
     elif status:
@@ -508,17 +520,34 @@ def list_monitors(
     return ok([monitor_out(ctx.db, m, names) for m in rows], meta=meta)
 
 
-@router.post("/monitors", status_code=201)
-async def create_monitor(body: MonitorIn, request: Request, ctx: WorkspaceContext = Depends(get_workspace_context)):
-    ctx.require("manage")
-    hit(f"monitor-create:{ctx.ws_id}", 60, 3600)  # abuse guard
-    project = ctx.get_or_404(Project, body.project_id, "Project")
-    require_capacity(ctx.db, ctx.ws_id, "monitors")
+async def create_monitor_record(
+    ctx: WorkspaceContext,
+    body: MonitorIn,
+    *,
+    setup_state: str = "ready",
+    setup_auth: dict | None = None,
+    setup_note: str | None = None,
+    check_capacity: bool = True,
+    project: Project | None = None,
+    channels: list[str] | None = None,
+    destination_checked: bool = False,
+) -> Monitor:
+    """Validate + create one monitor (no commit). Shared by POST /monitors and API imports.
+
+    A monitor created with setup_state="needs_credentials" is paused and never scheduled; its auth
+    type is recorded but no secret is stored until a developer adds it.
+    """
+    project = project or ctx.get_or_404(Project, body.project_id, "Project")
+    if check_capacity:
+        require_capacity(ctx.db, ctx.ws_id, "monitors")
     require_interval(ctx.db, ctx.ws_id, body.interval_seconds)
     _features_check(ctx, body.json_schema, body.baseline_enabled)
     _validate_schema(body.json_schema)
-    channels = _channels_ok(ctx, body.notification_channel_ids)
-    await _check_destination(body.url)
+    if channels is None:
+        channels = _channels_ok(ctx, body.notification_channel_ids)
+    if not destination_checked:
+        await _check_destination(body.url)
+    waiting = setup_state != "ready"
     m = Monitor(
         workspace_id=ctx.ws_id,
         client_id=project.client_id,
@@ -542,14 +571,37 @@ async def create_monitor(body: MonitorIn, request: Request, ctx: WorkspaceContex
         failure_threshold=body.failure_threshold,
         degraded_creates_incident=body.degraded_creates_incident,
         notification_channel_ids=channels,
-        status="pending",
-        next_check_at=datetime.now(timezone.utc),  # first check right away
+        status="paused" if waiting else "pending",
+        is_paused=waiting,
+        next_check_at=None if waiting else datetime.now(timezone.utc),  # first check right away
         created_by=ctx.user.id,
+        setup_state=setup_state,
+        setup_note=setup_note,
+        setup_auth=setup_auth,
     )
     ctx.db.add(m)
     ctx.db.flush()
-    _set_credentials(ctx.db, m, body.auth)
+    if waiting:
+        m.auth_type = body.auth.type
+    else:
+        _set_credentials(ctx.db, m, body.auth)
     _set_assertions(ctx.db, m, body.assertions)
+    return m
+
+
+def require_ready(m: Monitor) -> None:
+    if m.setup_state != "ready":
+        raise conflict(
+            "NEEDS_CREDENTIALS",
+            "This monitor is waiting for sign-in details. Add the credentials (or ask a developer) and it starts automatically.",
+        )
+
+
+@router.post("/monitors", status_code=201)
+async def create_monitor(body: MonitorIn, request: Request, ctx: WorkspaceContext = Depends(get_workspace_context)):
+    ctx.require("manage")
+    hit(f"monitor-create:{ctx.ws_id}", 60, 3600)  # abuse guard
+    m = await create_monitor_record(ctx, body)
     audit(ctx.db, ctx.ws_id, ctx.user.id, "monitor.created", "monitor", m.id, f"Created monitor {m.name}")
     ctx.db.commit()
     return ok(monitor_out(ctx.db, m, _names(ctx.db, [m]), full=True), "Monitor created. The first check runs within seconds.")
@@ -703,6 +755,7 @@ def pause(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_context
 def resume(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_context)):
     ctx.require("manage")
     m = _get_monitor(ctx, monitor_id)
+    require_ready(m)
     require_interval(ctx.db, ctx.ws_id, m.interval_seconds)
     m.is_paused = False
     m.status = "pending"
@@ -717,6 +770,7 @@ def resume(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_contex
 async def run_now(monitor_id: str, ctx: WorkspaceContext = Depends(get_workspace_context)):
     ctx.require("monitor.run")
     m = _get_monitor(ctx, monitor_id)
+    require_ready(m)
     hit(f"run-now:{m.id}", 6, 60)
     result = await run_check(ctx.db, m.id, trigger="manual")
     if result is None:
@@ -1035,6 +1089,7 @@ def bulk(body: BulkIn, ctx: WorkspaceContext = Depends(get_workspace_context)):
         target = ctx.get_or_404(Project, body.project_id, "Project")
     if body.action == "resume":
         for m in monitors:
+            require_ready(m)
             require_interval(ctx.db, ctx.ws_id, m.interval_seconds)
     now = datetime.now(timezone.utc)
     for m in monitors:

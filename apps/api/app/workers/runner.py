@@ -30,6 +30,7 @@ from app.models import AppMeta, Monitor, MonitorResult, NotificationDelivery, Sc
 from app.services.check_runner import run_check
 from app.services.entitlements import entitlements
 from app.services.notifications import claim_due_deliveries, deliver
+from app.services.rollups import delete_before as delete_rollups_before
 
 log = logging.getLogger("app.worker")
 WORKER_ID = f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
@@ -66,7 +67,7 @@ def schedule_due_checks() -> int:
                 INSERT INTO scheduled_jobs (id, workspace_id, monitor_id, kind, run_at, status, attempts, created_at)
                 SELECT gen_random_uuid(), m.workspace_id, m.id, 'check', COALESCE(m.next_check_at, now()), 'queued', 0, now()
                 FROM monitors m
-                WHERE m.is_paused = false AND m.archived_at IS NULL
+                WHERE m.is_paused = false AND m.archived_at IS NULL AND m.setup_state = 'ready'
                   AND (m.next_check_at IS NULL OR m.next_check_at <= now())
                 ON CONFLICT DO NOTHING
                 """
@@ -94,6 +95,7 @@ def cleanup_and_retention() -> None:
     db = SessionLocal()
     try:
         db.execute(delete(ScheduledJob).where(ScheduledJob.status.in_(("done", "failed")), ScheduledJob.created_at < utc() - timedelta(days=1)))
+        db.execute(text("DELETE FROM import_sessions WHERE expires_at < now()"))  # parsed API imports live 2h
         db.execute(
             delete(NotificationDelivery).where(
                 NotificationDelivery.status == "sent", NotificationDelivery.created_at < utc() - timedelta(days=90)
@@ -110,6 +112,7 @@ def cleanup_and_retention() -> None:
                     MonitorResult.workspace_id == ws_id, MonitorResult.checked_at < utc() - timedelta(days=days)
                 )
             )
+            delete_rollups_before(db, ws_id, utc() - timedelta(days=days))
         if meta:
             meta.value = utc().isoformat()
             meta.updated_at = utc()

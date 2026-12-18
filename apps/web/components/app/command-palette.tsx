@@ -13,11 +13,14 @@ const ICON: Record<string, typeof Search> = { client: Building2, project: Folder
 /** Shown before typing: jump anywhere with the keyboard. */
 const QUICK: Hit[] = [
   { type: "page", id: "overview", title: "Overview", subtitle: "Reliability across every client", href: "/app/overview" },
+  { type: "page", id: "analytics", title: "Analytics", subtitle: "Deep reliability analytics: SLA, latency, health grades", href: "/app/analytics" },
   { type: "page", id: "monitors", title: "Monitors", subtitle: "All API monitors", href: "/app/monitors" },
   { type: "page", id: "incidents", title: "Incidents", subtitle: "Open and resolved incidents", href: "/app/incidents" },
   { type: "page", id: "clients", title: "Clients", subtitle: "Agency clients", href: "/app/clients" },
   { type: "page", id: "reports", title: "Reports", subtitle: "Client-ready reliability reports", href: "/app/reports" },
   { type: "action", id: "new-monitor", title: "Create a monitor", subtitle: "Guided setup with a live test", href: "/app/monitors/new" },
+  { type: "action", id: "import-apis", title: "Import APIs", subtitle: "From Postman, API docs, cURL, a spreadsheet or a list of links", href: "/app/monitors/import" },
+  { type: "action", id: "add-credentials", title: "Add credentials", subtitle: "Finish checks waiting for a password or key", href: "/app/monitors/credentials" },
 ];
 
 /** Ctrl/Cmd+K global search. Results come from /search, which only returns resources the user may access. */

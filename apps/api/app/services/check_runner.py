@@ -27,6 +27,7 @@ from app.services.entitlements import has_feature
 from app.services.http_probe import ProbeRequest, ProbeResult, probe
 from app.services.incident_engine import apply_result
 from app.services.response_validator import Expectations, evaluate
+from app.services.rollups import record as record_rollup
 
 log = logging.getLogger("app.checks")
 
@@ -121,6 +122,8 @@ async def run_check(
         return None
     if monitor.is_paused and trigger == "scheduled":
         return None
+    if getattr(monitor, "setup_state", "ready") != "ready":
+        return None  # waiting for credentials: never probed
     req = build_probe_request(
         url=monitor.url,
         method=monitor.method,
@@ -179,6 +182,7 @@ async def run_check(
     )
     db.add(result)
     db.flush()
+    record_rollup(db, result, monitor.max_response_ms)  # hourly analytics rollup, same transaction
 
     if res.ok:
         ws = db.get(Workspace, monitor.workspace_id)

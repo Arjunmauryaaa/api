@@ -16,8 +16,9 @@ import { ProjectFormModal } from "@/components/app/monitoring/project-form";
 import { IncidentsPanel, MonitorsPanel, NoMonitorsEmpty } from "@/components/app/monitoring/tables";
 import { ArchivedNotice, DeleteDialog, EntityOverview, ReportsPanel } from "@/components/app/monitoring/entities/shared";
 import { ProjectsTable } from "@/components/app/monitoring/entities/projects-table";
+import { ClientAnalyticsTab } from "@/components/app/analytics/client-analytics";
 
-type Tab = "overview" | "projects" | "monitors" | "incidents" | "reports" | "settings";
+type Tab = "analytics" | "overview" | "projects" | "monitors" | "incidents" | "reports" | "settings";
 
 export default function ClientDetailPage() {
   const { clientId } = useParams<{ clientId: string }>();
@@ -25,7 +26,7 @@ export default function ClientDetailPage() {
   const toast = useToast();
   const { can } = useSession();
   const canManage = can("manage");
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("analytics");
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -122,6 +123,7 @@ export default function ClientDetailPage() {
         value={tab}
         onChange={setTab}
         tabs={[
+          { id: "analytics", label: "Analytics" },
           { id: "overview", label: "Overview" },
           { id: "projects", label: `Projects · ${c.projects_count}` },
           { id: "monitors", label: `Monitors · ${c.monitors_count}` },
@@ -132,6 +134,7 @@ export default function ClientDetailPage() {
       />
 
       <div role="tabpanel" aria-label={tab}>
+        {tab === "analytics" && <ClientAnalyticsTab clientId={c.id} canShare={canManage} />}
         {tab === "overview" && (
           <div className="flex flex-col gap-5">
             <EntityOverview

@@ -1,0 +1,9 @@
+Hi team – here are the APIs the client cares about (from the kickoff doc):
+
+• Storefront health: http://127.0.0.1:8099/v1/health.
+• Orders list -> http://127.0.0.1:8099/v1/orders
+  POST http://127.0.0.1:8099/v1/orders (create order, used by checkout)
+• Product search (http://127.0.0.1:8099/v1/products?limit=3)
+Status page: status.example.com/api/v2/summary.json
+Ignore: mailto:ops@example.com and our office at 12 Main St.
+Duplicate again: http://127.0.0.1:8099/v1/orders

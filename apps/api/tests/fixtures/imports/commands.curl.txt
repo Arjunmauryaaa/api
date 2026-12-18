@@ -1,0 +1,13 @@
+# Health
+curl http://127.0.0.1:8099/v1/health
+
+curl -X GET "http://127.0.0.1:8099/v1/products?limit=2" \
+  -H "Accept: application/json" \
+  -H "X-API-Key: demo-key" \
+  --compressed
+
+curl --request POST --url http://127.0.0.1:8099/v1/orders ^
+  --header "Content-Type: application/json" ^
+  --data-raw "{\"total\": 12, \"customer\": \"Ops\"}"
+
+curl -u alice:wonderland https://api.example.com/v1/me -H 'Cookie: sid=abc'

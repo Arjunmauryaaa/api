@@ -1,0 +1,6 @@
+Name,Method,URL,Expected status,Max latency (ms),Headers
+Health,GET,http://127.0.0.1:8099/v1/health,200,800,Accept: application/json
+Orders list,GET,http://127.0.0.1:8099/v1/orders,200,1200,
+First order,GET,http://127.0.0.1:8099/v1/orders/1,200,,
+Products,GET,http://127.0.0.1:8099/v1/products?limit=4,200,1500,X-API-Key: demo-key
+Not a link,GET,see the wiki,200,,

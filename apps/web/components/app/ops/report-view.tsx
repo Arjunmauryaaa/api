@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { fmtMs, fmtPct, humanDuration } from "@/lib/format";
 import type { ReportData } from "@/lib/types";
 import { REPORT_KINDS } from "./shared";
+import { ReportDeepSection } from "@/components/app/analytics/report-deep";
 
 const ACCENT = "#3859d6";
 
@@ -94,6 +95,8 @@ export function ReportView({ data, className }: { data: ReportData; className?: 
             <span className="font-mono text-ink">{fmtMs(s.slowest_api.avg_latency_ms)}</span>.
           </p>
         )}
+
+        {data.deep && <ReportDeepSection deep={data.deep} brand={brand} />}
 
         <Section title="Daily uptime">
           <DailyChart daily={data.daily} color={brand} />

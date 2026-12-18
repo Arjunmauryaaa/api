@@ -1,0 +1,86 @@
+openapi: 3.1.0
+info:
+  title: Weather Partner API
+  version: 2.4.0
+servers:
+  - url: https://{region}.weather.example.com/v2
+    variables:
+      region:
+        default: eu
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Forecast:
+      type: object
+      required: [city, days]
+      properties:
+        city: { type: string, example: Pune }
+        days:
+          type: array
+          items: { $ref: '#/components/schemas/Day' }
+        next:
+          $ref: '#/components/schemas/Forecast'
+    Day:
+      type: object
+      required: [date, high]
+      properties:
+        date: { type: string, format: date }
+        high: { type: number }
+        note: { type: [string, 'null'] }
+security:
+  - token: []
+paths:
+  /forecast/{city}:
+    get:
+      tags: [Forecasts]
+      summary: City forecast
+      operationId: getForecast
+      parameters:
+        - name: city
+          in: path
+          required: true
+          schema: { type: string, example: Pune }
+        - name: days
+          in: query
+          schema: { type: integer, default: 3 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Forecast' }
+  /stations/{stationId}:
+    get:
+      tags: [Stations]
+      summary: Station details
+      parameters:
+        - name: stationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: No content }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'https://evil.example.com/station.yaml'
+  /ping:
+    get:
+      tags: [Status]
+      summary: Ping
+      security: []
+      responses:
+        '200':
+          description: pong
+          content:
+            application/json:
+              example: { ok: true }
+    options:
+      summary: ignored
+      responses: { '200': { description: ok } }

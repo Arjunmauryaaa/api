@@ -9,6 +9,7 @@ import { MethodTag, StatusDot, Tag } from "@/components/ui/status";
 import { AnimatedRow, EmptyState, ErrorState, SkeletonRows, TableWrap, Td, Th } from "@/components/app/ui";
 import type { ApiError } from "@/lib/api";
 import { MorphStatus } from "@/components/motion/morph-status";
+import { NeedsCredentialsBadge } from "@/components/app/import/needs-credentials";
 
 export function MonitorsTable({
   rows,
@@ -102,7 +103,7 @@ export function MonitorsTable({
                 <MethodTag method={m.method} />
               </Td>
               <Td>
-                <MorphStatus status={m.status} />
+                {m.setup_state === "needs_credentials" ? <NeedsCredentialsBadge monitorId={m.id} /> : <MorphStatus status={m.status} />}
               </Td>
               <Td className="whitespace-nowrap text-right font-mono tabular-nums">{fmtMs(m.last_latency_ms)}</Td>
               <Td className="whitespace-nowrap text-muted">

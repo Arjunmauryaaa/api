@@ -6,6 +6,7 @@ import {
   Activity,
   BarChart3,
   Building2,
+  ChartNoAxesCombined,
   Check,
   ChevronsUpDown,
   CreditCard,
@@ -34,6 +35,7 @@ import { PageTransition } from "@/components/motion/page-transition";
 
 const NAV = [
   { href: "/app/overview", label: "Overview", icon: LayoutDashboard },
+  { href: "/app/analytics", label: "Analytics", icon: ChartNoAxesCombined },
   { sep: true },
   { href: "/app/clients", label: "Clients", icon: Building2 },
   { href: "/app/projects", label: "Projects", icon: FolderKanban },

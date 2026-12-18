@@ -36,7 +36,7 @@ def test_import_creates_no_active_write_monitors_by_default(client, org_api):
     out = _commit(client, ws, c, d, keys, base)
     created = {x["name"]: x for x in out["created"]}
     assert set(WRITES) <= set(created)
-    assert any("changes data" in n for n in out["notes"])
+    assert any("change data" in n and "paused" in n for n in out["notes"])
     roles, groups = _roles_snapshot(mod)
     db = SessionLocal()
     try:

@@ -230,7 +230,7 @@ export function IncidentDetail() {
                     ),
                   },
                   { label: "Started", value: fmtDateTime(i.started_at, { year: "numeric", second: "2-digit" }), mono: true },
-                  { label: "Acknowledged", value: fmtDateTime(i.acknowledged_at, { year: "numeric", second: "2-digit" }), mono: true },
+                  { label: "Acknowledged", value: i.acknowledged_at ? `${fmtDateTime(i.acknowledged_at, { year: "numeric", second: "2-digit" })}${i.acknowledged_by_name ? ` by ${i.acknowledged_by_name}` : ""}` : "—", mono: true },
                   { label: "Ended", value: i.resolved_at ? fmtDateTime(i.resolved_at, { year: "numeric", second: "2-digit" }) : "Ongoing", mono: true },
                   { label: "Duration", value: <IncidentDuration incident={i} now={now} />, mono: true },
                   { label: "Failed checks", value: i.failure_count, mono: true },

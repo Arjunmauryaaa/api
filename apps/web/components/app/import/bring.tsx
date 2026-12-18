@@ -121,7 +121,7 @@ export function BringStep({ onParsed, busy, setBusy }: { onParsed: (d: ImportDat
                       <p className="mt-3 text-[14px] font-semibold text-ink" role="status">
                         Reading {file?.name ?? "your file"}…
                       </p>
-                      <p className="mt-1 text-[12.5px] text-muted">Finding endpoints, sign-in methods and example responses.</p>
+                      <p className="mt-1 text-[12.5px] text-muted">Finding the APIs, how they log in, and example answers.</p>
                     </motion.div>
                   ) : (
                     <motion.div key="idle" className="relative flex flex-col items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -149,12 +149,12 @@ export function BringStep({ onParsed, busy, setBusy }: { onParsed: (d: ImportDat
                   </span>
                 ) : (
                   <button type="button" onClick={() => envInput.current?.click()} className="font-medium text-accent hover:underline">
-                    + Add a Postman environment (optional)
+                    + Add a Postman environment file (optional: it holds values like the website address)
                   </button>
                 )}
                 {file && env && !busy && (
                   <Button size="sm" variant="secondary" onClick={() => parseFile(file, env)}>
-                    Read again with environment
+                    Read again with this file
                   </Button>
                 )}
               </div>
@@ -184,7 +184,7 @@ export function BringStep({ onParsed, busy, setBusy }: { onParsed: (d: ImportDat
               </Field>
               <div className="flex justify-end">
                 <Button type="submit" loading={busy}>
-                  <Sparkles className="size-4" /> Find endpoints
+                  <Sparkles className="size-4" /> Find APIs
                 </Button>
               </div>
             </form>

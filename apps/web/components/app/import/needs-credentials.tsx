@@ -17,7 +17,7 @@ export function NeedsCredentialsBadge({ monitorId, className, state }: { monitor
       )}
       title={state === "needs_input" ? "This check is waiting for a detail (like an ID) before it can start" : "This check is waiting for a password or key before it can start"}
     >
-      <KeyRound className="size-3" aria-hidden /> {state === "needs_input" ? "Needs details" : "Needs credentials"}
+      <KeyRound className="size-3" aria-hidden /> {state === "needs_input" ? "Needs details" : "Needs login details"}
     </span>
   );
   if (!monitorId) return body;
@@ -86,10 +86,10 @@ export function SetupStepNote({ monitor }: { monitor: Pick<MonitorSummary, "setu
     <div className="flex min-w-0 items-start gap-2.5 rounded-xl border border-accent/25 bg-accent-soft/40 px-4 py-3 text-[13px]">
       <RefreshCw className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
       <p className="min-w-0 text-ink">
-        <span className="font-medium">Signs in first using “{st.name}”.</span>{" "}
+        <span className="font-medium">Logs in first using “{st.name}”.</span>{" "}
         <span className="text-muted">
           Before every check we send {st.method} {st.url ? <span className="break-all font-mono text-[12px]">{st.url}</span> : "the sign-in request"} and use the fresh{" "}
-          {vars || "value"} it returns, so tokens never expire. Nothing is stored.
+          {vars || "value"} it returns, so the login never runs out. Nothing is stored.
         </span>
       </p>
     </div>

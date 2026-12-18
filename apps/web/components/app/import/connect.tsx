@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import type { ImportData } from "@/lib/imports";
 import type { Client, Project } from "@/lib/types";
 import { useSession } from "@/components/app/session";
+import { useIsSimple } from "@/components/app/view-mode";
 import { FormError } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -34,6 +35,9 @@ export function ConnectStep({
   const projects = useApi<Project[]>(state.clientId ? "/projects" : null, { client_id: state.clientId, page_size: 200 });
   const members = useApi<{ members: Member[] }>(`/workspaces/${workspace.id}/members`);
   const [newClient, setNewClient] = useState("");
+  // Simple mode says "app" for what Detailed calls a project.
+  const app = useIsSimple() ? "app" : "project";
+  const App = app === "app" ? "App" : "Project";
   const [clientBusy, setClientBusy] = useState(false);
   const [clientErr, setClientErr] = useState<unknown>(null);
 
@@ -83,20 +87,20 @@ export function ConnectStep({
             )}
           </Field>
           {state.clientId ? (
-            <Field label="Project" required error={errors.project}>
+            <Field label={App} required error={errors.project}>
               {(p) => (
                 <Select
                   {...p}
                   value={state.projectMode === "new" ? "__new" : state.projectId}
                   onChange={(e) => (e.target.value === "__new" ? set({ projectMode: "new", projectId: "" }) : set({ projectMode: "existing", projectId: e.target.value }))}
                 >
-                  <option value="">{projects.loading ? "Loading…" : "Choose a project"}</option>
+                  <option value="">{projects.loading ? "Loading…" : `Choose ${app === "app" ? "an app" : "a project"}`}</option>
                   {(projects.data ?? []).map((pr) => (
                     <option key={pr.id} value={pr.id}>
                       {pr.name} ({pr.environment})
                     </option>
                   ))}
-                  <option value="__new">+ New project…</option>
+                  <option value="__new">+ New {app}…</option>
                 </Select>
               )}
             </Field>
@@ -115,7 +119,7 @@ export function ConnectStep({
         <AnimatePresence initial={false}>
           {state.clientId && state.projectMode === "new" && (
             <motion.div initial={reduce ? false : { height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-              <Field label="New project name" required error={errors.project} hint="A project groups the monitors for one app or website.">
+              <Field label={`New ${app} name`} required error={errors.project} hint={`${app === "app" ? "An app" : "A project"} groups the APIs of one website or mobile app.`}>
                 {(p) => <Input {...p} value={state.newProjectName} onChange={(e) => set({ newProjectName: e.target.value })} placeholder={data.title} />}
               </Field>
             </motion.div>
@@ -133,7 +137,7 @@ export function ConnectStep({
           <Field
             label="Website address of the API"
             error={errors.base_url}
-            hint={data.base_urls.length > 1 ? "The file lists more than one environment. Pick the one to monitor, or type another." : "Change this to check a different environment (for example staging)."}
+            hint={data.base_urls.length > 1 ? "The file lists more than one address (for example live and test). Pick the one to watch, or type another." : "Change this to check a different copy of the API, for example your test site."}
           >
             {(p) => (
               <>
@@ -177,7 +181,7 @@ export function ConnectStep({
               ? "Enter what you have, or ask a developer. Values are encrypted and never shown again."
               : autoSchemes.length
                 ? "Handled for you."
-                : "None of the selected endpoints need sign-in details."}
+                : "None of the selected APIs need a login."}
           </p>
         </div>
         {autoSchemes.map((s) => (
@@ -188,8 +192,8 @@ export function ConnectStep({
             <div className="min-w-0">
               <p className="text-[13.5px] font-semibold text-ink">Signs in automatically using “{s.auto?.from_name}”</p>
               <p className="text-[12.5px] text-muted">
-                {s.count} endpoint{s.count === 1 ? "" : "s"} use the {s.label.toLowerCase()} that “{s.auto?.from_name}” returns
-                {s.auto?.path ? ` (${s.auto.path})` : ""}. Monitors run it before every check, so the token never expires. Nothing to enter.
+                {s.count} API{s.count === 1 ? "" : "s"} use the {s.label.toLowerCase()} that “{s.auto?.from_name}” returns
+                {s.auto?.path ? ` (${s.auto.path})` : ""}. We log in with it before every check, so the login never runs out. Nothing to enter.
               </p>
             </div>
           </div>
@@ -215,7 +219,7 @@ export function ConnectStep({
                   {s.value_found ? "Found in the file. Leave blank to use it, or type a new value." : "Type it now. It’s encrypted straight away."}
                 </ChoiceCard>
                 <ChoiceCard name={`cred-${s.id}`} value="ask" checked={c.mode === "ask"} onSelect={() => setCred(s.id, { mode: "ask" })} title="Ask a developer" icon={<Users className="size-3.5" aria-hidden />}>
-                  We create these monitors paused and email a teammate a secure link to finish.
+                  We add these APIs paused and email a teammate a secure link to finish.
                 </ChoiceCard>
               </div>
               <AnimatePresence initial={false}>
@@ -259,7 +263,7 @@ export function ConnectStep({
             >
               <div className="rounded-[12px] border border-accent/30 bg-accent-soft/40 p-4">
                 <p className="text-[13.5px] font-semibold text-ink">Who should add the sign-in details?</p>
-                <p className="text-[12.5px] text-muted">Only admins and owners can add credentials. We send the request after the monitors are created.</p>
+                <p className="text-[12.5px] text-muted">Only admins and owners can add login details. We send the request after the APIs are added.</p>
                 {errors.askTo && (
                   <p role="alert" className="mt-1 text-[12px] text-bad">
                     {errors.askTo}

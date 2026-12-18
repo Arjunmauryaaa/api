@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { KeyRound, Play, Plus, Search, Upload } from "lucide-react";
+import { KeyRound, Play, Plus, Search, Upload, Waypoints } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { countStatuses, relTime, speedSentence, statusKeyOf, workingOf, type PlainStatusKey } from "@/lib/plain";
 import type { MonitorSummary } from "@/lib/types";
@@ -60,6 +60,9 @@ export function SimpleApis() {
       actions={
         can("manage") && (
           <>
+            <ButtonLink href="/app/monitors/dependencies" variant="secondary">
+              <Waypoints className="size-4" /> Add a service your app depends on
+            </ButtonLink>
             <ButtonLink href="/app/monitors/import" variant="secondary">
               <Upload className="size-4" /> Import APIs
             </ButtonLink>

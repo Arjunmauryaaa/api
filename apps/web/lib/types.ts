@@ -105,6 +105,11 @@ export type MonitorSummary = {
   /** A write request explicitly confirmed to run on a schedule (DELETE needs its own confirmation). */
   allow_writes?: boolean;
   archived_at?: string | null;
+  /** Re-check a failure (from another check location when one is healthy) before alerting. */
+  confirm_failures?: boolean;
+  flaky_count?: number;
+  /** Third-party service from the dependency catalog (kind = "dependency"). */
+  dependency_key?: string | null;
 };
 
 export type MonitorDetail = MonitorSummary & {
@@ -128,6 +133,10 @@ export type MonitorDetail = MonitorSummary & {
   active_incident: { id: string; title: string; status: string; started_at: string } | null;
   history_days: number;
   region: string;
+  check_locations?: import("./reliability").CheckLocations;
+  flaky?: import("./reliability").FlakySummary;
+  awaiting_confirmation?: boolean;
+  dependency?: import("./reliability").DependencyRef | null;
 };
 
 export type Failure = { rule: string; message: string; path?: string; kind?: string };
@@ -191,6 +200,7 @@ export type Incident = {
   monitor_name: string | null;
   started_at: string;
   acknowledged_at: string | null;
+  acknowledged_by_name?: string | null;
   resolved_at: string | null;
   duration_seconds: number;
   failure_count: number;
@@ -200,9 +210,15 @@ export type Incident = {
   timeline?: { type: "event" | "comment" | "notification"; kind: string; message: string; actor: string | null; at: string; cause?: { code?: string; headline?: string; phase?: string; who?: string; status_code?: number } | null }[];
 };
 
+export type ChannelKind = "email" | "webhook" | "slack" | "teams" | "discord" | "telegram" | "sms";
 export type Channel = {
   id: string;
-  kind: "email" | "webhook";
+  kind: ChannelKind;
+  /** Masked, display-only target (Slack/Teams/Discord URLs and bot tokens are never returned in full). */
+  target?: string | null;
+  chat_id?: string | null;
+  phone?: string | null;
+  via?: "sms" | "whatsapp" | null;
   name: string;
   recipients: string[];
   url: string | null;
@@ -409,6 +425,8 @@ export type CalendarDay = { date: string; uptime_pct: number | null; checks: num
 export type SlaBlock = {
   target_pct: number;
   achieved_pct: number | null;
+  /** Check-based uptime; achieved_pct is time-based from the worst API's downtime (audit A-04). */
+  check_uptime_pct?: number | null;
   met: boolean | null;
   window_seconds: number;
   allowed_downtime_seconds: number;
@@ -548,7 +566,7 @@ export type ReportDeep = {
  * Plain-English explanation of a failed or degraded check, produced by the backend. Every key is
  * optional: render defensively and fall back to lib/plain.ts when it is absent. */
 export type DiagnosisPhase = "setup" | "dns" | "connect" | "tls" | "request" | "response" | "validation";
-export type DiagnosisWho = "api_provider" | "your_settings" | "network" | "unknown";
+export type DiagnosisWho = "api_provider" | "your_settings" | "network" | "third_party" | "unknown";
 export type Diagnosis = {
   code?: string;
   headline?: string;

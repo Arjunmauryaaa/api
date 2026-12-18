@@ -19,8 +19,10 @@ import { IncidentsPanel, MonitorsPanel, NoMonitorsEmpty } from "@/components/app
 import { ArchivedNotice, DeleteDialog, EntityOverview, ReportsPanel } from "@/components/app/monitoring/entities/shared";
 import { ProjectsTable } from "@/components/app/monitoring/entities/projects-table";
 import { ClientAnalyticsTab } from "@/components/app/analytics/client-analytics";
+import { StatusPageSettingsPanel } from "@/components/agency/status-page-settings";
+import { ReportScheduleSettings } from "@/components/agency/report-schedule-settings";
 
-type Tab = "analytics" | "overview" | "projects" | "monitors" | "incidents" | "reports" | "settings";
+type Tab = "analytics" | "overview" | "projects" | "monitors" | "incidents" | "reports" | "status" | "auto" | "settings";
 
 function DetailedClientDetailPage() {
   const { clientId } = useParams<{ clientId: string }>();
@@ -131,6 +133,8 @@ function DetailedClientDetailPage() {
           { id: "monitors", label: `Monitors · ${c.monitors_count}` },
           { id: "incidents", label: c.active_incidents ? `Incidents · ${c.active_incidents} active` : "Incidents" },
           { id: "reports", label: "Reports" },
+          { id: "status", label: "Status page" },
+          { id: "auto", label: "Auto reports" },
           { id: "settings", label: "Settings" },
         ]}
       />
@@ -249,6 +253,9 @@ function DetailedClientDetailPage() {
             <ReportsPanel clientId={c.id} />
           </section>
         )}
+
+        {tab === "status" && <StatusPageSettingsPanel clientId={c.id} />}
+        {tab === "auto" && <ReportScheduleSettings clientId={c.id} />}
 
         {tab === "settings" && (
           <section className="max-w-2xl surface-elevated rounded-[12px] border border-line p-5">

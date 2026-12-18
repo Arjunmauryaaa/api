@@ -248,7 +248,7 @@ function AttentionCard({ m, now }: { m: MonitorSummary; now: number }) {
               </span>
             )}
             {alerted.length > 0 && <span>{alertedSentence(alerted)}</span>}
-            {incident?.status === "acknowledged" && <span className="font-medium text-ink">Someone on your team is on it.</span>}
+            {incident?.status === "acknowledged" && <span className="font-medium text-ink">{incident.acknowledged_by_name ? `${incident.acknowledged_by_name} is on it.` : "Someone on your team is on it."}</span>}
           </p>
           {err != null && <div className="mt-2"><FormError error={err} /></div>}
         </div>

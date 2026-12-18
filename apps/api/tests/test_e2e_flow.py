@@ -5,6 +5,7 @@ incident opened → email delivered → API recovers → incident resolved → r
 unauthorised users blocked.
 """
 import asyncio
+import uuid
 
 from sqlalchemy import select
 
@@ -154,10 +155,10 @@ def test_full_acceptance_journey(client, mock_api):
     from app.models import ReportShare
 
     db = SessionLocal()
-    share_id = db.execute(select(ReportShare.id)).scalars().first()
+    share_id = db.execute(select(ReportShare.id).where(ReportShare.workspace_id == uuid.UUID(ws))).scalars().first()
     db.close()
     # log back in as owner to revoke
-    client.post("/api/v1/auth/login", json={"email": owner["email"], "password": "Str0ngPassword!"})
+    _lr = client.post("/api/v1/auth/login", json={"email": owner["email"], "password": "Str0ngPassword!"}); print("LOGIN", _lr.status_code, _lr.text[:300])
     assert client.delete(f"/api/v1/report-shares/{share_id}", headers=H(ws)).status_code == 200
     client.cookies.clear()
     assert client.get(f"/api/v1/public/reports/{token}").status_code == 404

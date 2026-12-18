@@ -187,6 +187,9 @@ def checkout(body: CheckoutIn, ctx: WorkspaceContext = Depends(get_workspace_con
     ctx.require("billing")
     s = get_settings()
     provider = active_provider_name()
+    if provider == "sandbox" and s.app_env == "production":
+        # launched with ALLOW_SANDBOX_BILLING=1: no real payments, so no checkout
+        raise AppError(503, "BILLING_UNAVAILABLE", "Paid plans aren't available yet. Please contact support to upgrade.")
     sub = _sub(ctx.db, ctx.ws_id)
     effective = entitlements(ctx.db, ctx.ws_id)["plan"]
     if body.plan_code == effective and body.billing_cycle == sub.billing_cycle and _is_live(sub, effective):

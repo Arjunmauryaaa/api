@@ -15,6 +15,7 @@ const WHO: Record<DiagnosisWho, { label: string; Icon: typeof Globe; cls: string
   api_provider: { label: "API provider's side", Icon: Building2, cls: "border-[#f3c9c9] bg-bad-soft text-bad", hint: "The problem is in the API itself. Contact whoever runs it." },
   your_settings: { label: "Your settings", Icon: Settings2, cls: "border-[#f1dcb6] bg-warn-soft text-[#8a5210]", hint: "Something in this monitor's setup needs a change." },
   network: { label: "Network", Icon: Globe, cls: "border-line bg-info-soft text-info", hint: "Something between us and the API. Usually temporary." },
+  third_party: { label: "Third-party service", Icon: Building2, cls: "border-line bg-info-soft text-info", hint: "A service your app depends on reports a problem. It's on their side, not yours." },
   unknown: { label: "Not sure yet", Icon: CircleHelp, cls: "border-line bg-[#eef0f4] text-muted", hint: "We couldn't tell whose side the problem is on." },
 };
 

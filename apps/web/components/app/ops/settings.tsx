@@ -16,9 +16,10 @@ import { Card, EmptyState, ErrorState, FormError, PageHeader, Pagination, Skelet
 import { PasswordChecklist, passwordSchema } from "./auth-ui";
 import { applyFieldErrors, useSubscription } from "./hooks";
 import { SecuritySettings } from "./security";
+import { ApiKeysSettings } from "./api-keys";
 import { Switch, TimezoneSelect } from "./shared";
 
-type Tab = "workspace" | "profile" | "security" | "audit";
+type Tab = "workspace" | "profile" | "security" | "api-keys" | "audit";
 
 export function SettingsPage() {
   const { can } = useSession();
@@ -27,11 +28,13 @@ export function SettingsPage() {
   const sp = useSearchParams();
   const showAudit = can("audit.read");
   const raw = sp.get("tab");
-  const tab: Tab = raw === "profile" ? "profile" : raw === "security" ? "security" : raw === "audit" && showAudit ? "audit" : "workspace";
+  const showKeys = can("workspace.settings");
+  const tab: Tab = raw === "profile" ? "profile" : raw === "security" ? "security" : raw === "api-keys" && showKeys ? "api-keys" : raw === "audit" && showAudit ? "audit" : "workspace";
   const tabs: { id: Tab; label: string }[] = [
     { id: "workspace", label: "Workspace" },
     { id: "profile", label: "Profile" },
     { id: "security", label: "Security & data" },
+    ...(showKeys ? [{ id: "api-keys" as Tab, label: "API keys" }] : []),
     ...(showAudit ? [{ id: "audit" as Tab, label: "Audit log" }] : []),
   ];
 
@@ -43,6 +46,7 @@ export function SettingsPage() {
         {tab === "workspace" && <WorkspaceSettings />}
         {tab === "profile" && <ProfileSettings />}
         {tab === "security" && <SecuritySettings />}
+        {tab === "api-keys" && <ApiKeysSettings />}
         {tab === "audit" && <AuditLog />}
       </div>
     </div>

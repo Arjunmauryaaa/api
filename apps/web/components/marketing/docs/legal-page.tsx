@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarDays, CheckCircle2, FileWarning, Mail, Scale } from "lucide-react";
+import { CalendarDays, CheckCircle2, Mail, Scale } from "lucide-react";
 import { SITE } from "@/lib/site";
 import { Container } from "../container";
 import { PageHero } from "../page-hero";
@@ -11,11 +11,20 @@ const LEGAL_LINKS = [
   { href: "/privacy", label: "Privacy policy" },
   { href: "/terms", label: "Terms of service" },
   { href: "/cookies", label: "Cookie policy" },
+  { href: "/acceptable-use", label: "Acceptable use" },
+  { href: "/refund-policy", label: "Refund policy" },
+  { href: "/dpa", label: "Data processing (DPA)" },
+  { href: "/subprocessors", label: "Subprocessors" },
 ];
 
 /**
- * Shared layout for legal pages: compact hero with template + last-updated badges, sticky TOC,
+ * Shared layout for legal pages: compact hero with a last-updated badge, sticky TOC,
  * a plain-words summary panel, readable measure and a contact card.
+ *
+ * LEGAL TEMPLATES: every page using this layout is a starting template written by the product
+ * team, NOT reviewed legal text. The owner must have each one reviewed by a lawyer for the
+ * jurisdictions they sell into before launch. `reviewNote` records what to check; it is kept
+ * in the source only and is deliberately not rendered. See apps/web/README.md → "Legal pages".
  */
 export function LegalPage({
   path,
@@ -23,7 +32,6 @@ export function LegalPage({
   lead,
   updated,
   updatedLabel,
-  notice,
   summary,
   toc,
   children,
@@ -34,7 +42,10 @@ export function LegalPage({
   /** ISO date */
   updated: string;
   updatedLabel: string;
-  notice: string;
+  /** Source-only note for the reviewing lawyer (not rendered). */
+  reviewNote?: string;
+  /** @deprecated use reviewNote (not rendered either). */
+  notice?: string;
   summary: string[];
   toc: TocEntry[];
   children: React.ReactNode;
@@ -56,9 +67,6 @@ export function LegalPage({
         lead={lead}
         meta={
           <>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f0d6b2] bg-warn-soft px-2.5 py-1 text-[12.5px] font-medium text-[#8a520d]">
-              <FileWarning className="size-3.5" aria-hidden /> Template: to be reviewed by legal counsel before launch
-            </span>
             <span className="inline-flex items-center gap-1.5">
               <CalendarDays className="size-3.5" aria-hidden /> Last updated <time dateTime={updated}>{updatedLabel}</time>
             </span>
@@ -114,7 +122,6 @@ export function LegalPage({
                   </li>
                 ))}
               </ul>
-              <p className="mt-4 border-t border-line pt-3 text-[12.5px] leading-relaxed text-muted">{notice}</p>
             </section>
 
             <Prose measure className="mt-10">

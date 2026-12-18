@@ -248,12 +248,12 @@ export function EntityOverview({
               <ChartSkeleton title="check outcomes" />
             </div>
           ) : (
-            <div className={cn("grid gap-5 transition-opacity lg:grid-cols-2", ov.loading && "opacity-70")}>
+            <div className={cn("grid grid-cols-1 gap-5 transition-opacity lg:grid-cols-2", ov.loading && "opacity-70")}>
               <LatencyChart series={d.series} bucket={d.bucket} />
               <OutcomesChart series={d.series} bucket={d.bucket} title="Uptime & check outcomes" />
             </div>
           )}
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
             <MonitorHealthTable monitors={monitors} />
             {d ? <StatusDistribution dist={d.status_distribution} /> : <StatusMixCard monitors={monitors} />}
           </div>

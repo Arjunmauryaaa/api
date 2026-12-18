@@ -18,7 +18,7 @@ export function ChooseStep({ data, selected, onChange }: { data: ImportData; sel
     const map = new Map<string, Candidate[]>();
     for (const c of data.candidates) {
       if (term && !`${c.name} ${c.url} ${c.method} ${c.folder.join(" ")}`.toLowerCase().includes(term)) continue;
-      const g = c.folder.join(" / ") || "Endpoints";
+      const g = c.folder.join(" / ") || "APIs";
       map.set(g, [...(map.get(g) ?? []), c]);
     }
     return Array.from(map.entries());
@@ -40,7 +40,7 @@ export function ChooseStep({ data, selected, onChange }: { data: ImportData; sel
             <span className="truncate font-semibold text-ink">{data.title}</span>
           </p>
           <p className="mt-1 text-[12.5px] text-muted">
-            {data.stats.endpoints} endpoint{data.stats.endpoints === 1 ? "" : "s"}
+            {data.stats.endpoints} API{data.stats.endpoints === 1 ? "" : "s"}
             {data.stats.folders > 0 && ` in ${data.stats.folders} group${data.stats.folders === 1 ? "" : "s"}`}
             {data.stats.with_sign_in > 0 && ` · ${data.stats.with_sign_in} need sign-in`}
             {data.stats.skipped > 0 && ` · ${data.stats.skipped} skipped`}
@@ -62,7 +62,7 @@ export function ChooseStep({ data, selected, onChange }: { data: ImportData; sel
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or address" aria-label="Search endpoints" className="pl-9" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or address" aria-label="Search APIs" className="pl-9" />
         </div>
         <div className="flex gap-1 text-[12.5px]">
           <button type="button" className="rounded-[7px] px-2.5 py-1.5 font-medium text-accent hover:bg-accent-soft" onClick={() => setMany(visible, true)}>

@@ -46,6 +46,7 @@ export type MonitorConfig = {
   baseline_enabled: boolean;
   change_policy: "ignore" | "warn" | "fail";
   failure_threshold: number;
+  confirm_failures: boolean;
   degraded_creates_incident: boolean;
   notification_channel_ids: string[];
   /** Write methods only: run it on a schedule (explicit); DELETE also needs confirm_delete. */
@@ -84,7 +85,8 @@ export function defaultConfig(projectId = "", clientId = ""): MonitorConfig {
     json_schema: "",
     baseline_enabled: false,
     change_policy: "warn",
-    failure_threshold: 2,
+    failure_threshold: 1,
+    confirm_failures: true,
     degraded_creates_incident: false,
     notification_channel_ids: [],
     allow_writes: false,
@@ -118,6 +120,7 @@ export function configFromDetail(m: MonitorDetail): MonitorConfig {
     baseline_enabled: m.baseline_enabled,
     change_policy: m.change_policy,
     failure_threshold: m.failure_threshold,
+    confirm_failures: m.confirm_failures ?? true,
     degraded_creates_incident: m.degraded_creates_incident,
     notification_channel_ids: m.notification_channel_ids ?? [],
     allow_writes: !!m.allow_writes,
@@ -175,6 +178,7 @@ export function monitorPayload(c: MonitorConfig) {
     baseline_enabled: c.baseline_enabled,
     change_policy: c.change_policy,
     failure_threshold: c.failure_threshold,
+    confirm_failures: c.confirm_failures,
     degraded_creates_incident: c.degraded_creates_incident,
     notification_channel_ids: c.notification_channel_ids,
     allow_writes: isWriteMethod(c.method) && c.allow_writes,
@@ -793,7 +797,17 @@ export function ExpectSection({ cfg, set, errors, ctx, disabled, showSchema = tr
             </div>
           )}
         </div>
-        <Field label="Failures before an incident" error={errors.failure_threshold} hint="Consecutive failed checks needed to open an incident. 2 avoids alerts for one-off blips.">
+        <Toggle
+          checked={cfg.confirm_failures}
+          onChange={(confirm_failures) => set({ confirm_failures })}
+          label="Confirm failures before alerting"
+          description="When a check fails, Pulseboard checks again (from another check location if one is running, otherwise after a short wait) before anyone is alerted. One-off blips are marked flaky instead of opening an incident."
+        />
+        <Field
+          label="Alert after N failed checks in a row"
+          error={errors.failure_threshold}
+          hint={cfg.confirm_failures ? "With confirmation on, the first failure is always re-checked, so 1 means “one confirmed failure”." : "Consecutive failed checks needed to open an incident."}
+        >
           {(p) => (
             <Select {...p} value={cfg.failure_threshold} onChange={(e) => set({ failure_threshold: Number(e.target.value) })} className="sm:max-w-[200px]">
               {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (

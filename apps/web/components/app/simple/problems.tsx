@@ -104,7 +104,7 @@ export function StoryCard({ i, now, onChange }: { i: IncidentWithCause; now: num
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <PlainStatus k={ongoing ? (slow ? "slow" : "down") : "working"} size="sm" label={ongoing ? (i.status === "acknowledged" ? "Ongoing · someone is on it" : "Ongoing") : "Fixed"} />
+              <PlainStatus k={ongoing ? (slow ? "slow" : "down") : "working"} size="sm" label={ongoing ? (i.status === "acknowledged" ? `Ongoing · ${i.acknowledged_by_name ?? "someone"} is on it` : "Ongoing") : "Fixed"} />
               <span className="text-[13.5px] text-muted">
                 {i.client_name ? `${i.client_name} · ` : ""}
                 {ongoing ? `started ${relTime(i.started_at, now)}` : `fixed ${relTime(i.resolved_at, now)}`}

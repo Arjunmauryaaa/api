@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
-import { AlertTriangle, Bell, Mail, MoreHorizontal, Plus, Send, Webhook } from "lucide-react";
+import { AlertTriangle, Bell, Hash, Mail, MessageCircle, MessageSquare, MoreHorizontal, Plus, Send, Smartphone, Users, Webhook } from "lucide-react";
 import { api, ApiError, useApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { fmtDateTime, timeAgo } from "@/lib/format";
-import type { Channel, Delivery } from "@/lib/types";
+import type { Channel, ChannelKind, Delivery } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -21,7 +21,33 @@ const EVENTS = [
   { id: "incident.opened", label: "Incident opened", hint: "A monitor crossed its failure threshold." },
   { id: "incident.resolved", label: "Incident resolved", hint: "The API recovered or someone resolved it." },
   { id: "incident.updated", label: "Incident updated", hint: "The failure reason changed while open." },
+  { id: "incident.reminder", label: "Still down reminder", hint: "Repeats at 30 min, 2 h and 8 h until someone presses “I'm on it”. Email and chat channels get it with “Incident opened”." },
 ];
+
+type KindInfo = { id: ChannelKind; label: string; Icon: typeof Mail; d: string; steps?: string[] };
+const KINDS: KindInfo[] = [
+  { id: "email", label: "Email", Icon: Mail, d: "Send to one or more addresses." },
+  {
+    id: "slack", label: "Slack", Icon: Hash, d: "Post to a Slack channel.",
+    steps: ["In Slack, open Apps (or api.slack.com/apps) → Create an app → From scratch.", "Turn on Incoming Webhooks, then “Add New Webhook to Workspace” and pick the channel.", "Copy the webhook URL (starts with https://hooks.slack.com/) and paste it below."],
+  },
+  {
+    id: "teams", label: "Microsoft Teams", Icon: Users, d: "Post a card to a Teams channel.",
+    steps: ["In Teams, open the channel → ••• → Workflows (or Connectors).", "Choose “Post to a channel when a webhook request is received” (or Incoming Webhook) and finish the steps.", "Copy the URL it gives you and paste it below."],
+  },
+  {
+    id: "discord", label: "Discord", Icon: MessageSquare, d: "Post to a Discord channel.",
+    steps: ["In Discord, open Server Settings → Integrations → Webhooks → New Webhook.", "Pick the channel, then “Copy Webhook URL”.", "Paste it below."],
+  },
+  {
+    id: "telegram", label: "Telegram", Icon: MessageCircle, d: "Message a Telegram chat or group.",
+    steps: ["In Telegram, message @BotFather, send /newbot and follow the steps. Copy the bot token.", "Add your new bot to the group (or start a chat with it).", "Get the chat id: message @userinfobot in that chat, or use the group id (it starts with -100)."],
+  },
+  { id: "sms", label: "SMS / WhatsApp", Icon: Smartphone, d: "Text message via Twilio." },
+  { id: "webhook", label: "Webhook", Icon: Webhook, d: "Signed JSON POST to your endpoint." },
+];
+const KIND = Object.fromEntries(KINDS.map((k) => [k.id, k])) as Record<ChannelKind, KindInfo>;
+const isChat = (k: ChannelKind) => k === "slack" || k === "teams" || k === "discord";
 
 export function IntegrationsPage() {
   const { can } = useSession();
@@ -69,7 +95,7 @@ export function IntegrationsPage() {
     <div>
       <PageHeader
         title="Integrations"
-        description="Where incident alerts go. Email and signed webhooks today, chat apps soon."
+        description="Where incident alerts go: email, Slack, Microsoft Teams, Discord, Telegram, SMS / WhatsApp or a signed webhook."
         actions={
           manage ? (
             <Button onClick={() => setEditing("new")}>
@@ -98,7 +124,10 @@ export function IntegrationsPage() {
                 <li key={c.id} className={cn("flex flex-col gap-3 px-4 py-3.5 md:flex-row md:items-center", !c.enabled && "bg-[#fbfbfc]")}>
                   <div className="flex min-w-0 flex-1 items-start gap-3">
                     <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-[8px] border border-line bg-bg" aria-hidden>
-                      {c.kind === "email" ? <Mail className="size-4 text-muted" /> : <Webhook className="size-4 text-muted" />}
+                      {(() => {
+                        const I = KIND[c.kind]?.Icon ?? Webhook;
+                        return <I className="size-4 text-muted" />;
+                      })()}
                     </span>
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-ink">
@@ -107,7 +136,10 @@ export function IntegrationsPage() {
                         {c.is_default && <Tag>Default</Tag>}
                         {c.client_name && <Tag>{c.client_name} only</Tag>}
                       </p>
-                      <p className="mt-0.5 truncate font-mono text-[12px] text-muted">{c.kind === "email" ? c.recipients.join(", ") : c.url}</p>
+                      <p className="mt-0.5 truncate font-mono text-[12px] text-muted">
+                        <span className="mr-1.5 font-sans text-ink/70">{KIND[c.kind]?.label ?? c.kind}</span>
+                        {c.target ?? (c.kind === "email" ? c.recipients.join(", ") : c.url)}
+                      </p>
                       <p className="mt-1 text-[12px] text-muted">{c.events.length ? c.events.join(" · ") : "All events"}</p>
                     </div>
                   </div>
@@ -140,16 +172,15 @@ export function IntegrationsPage() {
           <WebhookDocs />
         </Card>
 
-        <Card title="Coming later" pad={false}>
-          <ul className="divide-y divide-line">
-            {["Slack", "Microsoft Teams", "Discord"].map((n) => (
-              <li key={n} className="flex items-center justify-between px-4 py-3 text-[13.5px]">
-                <span className="text-ink">{n}</span>
-                <span className="text-[12.5px] text-muted">Not yet available · use a webhook in the meantime</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        {process.env.NODE_ENV === "development" && (
+          <Card title="Testing webhooks locally">
+            <p className="text-[13px] text-muted">
+              Point a webhook channel at <span className="font-mono text-ink">http://127.0.0.1:8000/api/v1/dev/webhook-inbox/test</span> (add{" "}
+              <span className="font-mono">127.0.0.1:8000</span> to <span className="font-mono">SSRF_DEV_ALLOWLIST</span>), press Test, then open{" "}
+              <a className="font-mono text-accent hover:underline" href="/api/v1/dev/webhook-inbox" target="_blank" rel="noreferrer">/api/v1/dev/webhook-inbox</a> to see the signed request.
+            </p>
+          </Card>
+        )}
       </div>
 
       {editing && (
@@ -253,10 +284,15 @@ function ChannelModal({
 }) {
   const toast = useToast();
   const clients = useClientOptions();
-  const [kind, setKind] = useState<"email" | "webhook">(channel?.kind ?? "email");
+  const kinds = useApi<{ sms: boolean; whatsapp: boolean }>("/notification-channels/kinds");
+  const [kind, setKind] = useState<ChannelKind>(channel?.kind ?? "email");
   const [name, setName] = useState(channel?.name ?? "");
   const [recipients, setRecipients] = useState((channel?.recipients ?? []).join(", "));
-  const [url, setUrl] = useState(channel?.url ?? "");
+  const [url, setUrl] = useState(channel?.kind === "webhook" ? (channel?.url ?? "") : "");
+  const [botToken, setBotToken] = useState("");
+  const [chatId, setChatId] = useState(channel?.chat_id ?? "");
+  const [phone, setPhone] = useState(channel?.phone ?? "");
+  const [via, setVia] = useState<"sms" | "whatsapp">(channel?.via ?? "sms");
   const [events, setEvents] = useState<string[]>(channel?.events ?? ["incident.opened", "incident.resolved"]);
   const [clientId, setClientId] = useState(channel?.client_id ?? "");
   const [isDefault, setIsDefault] = useState(channel?.is_default ?? true);
@@ -264,6 +300,8 @@ function ChannelModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [fe, setFe] = useState<Record<string, string>>({});
+  const info = KIND[kind];
+  const smsReady = via === "whatsapp" ? kinds.data?.whatsapp : kinds.data?.sms;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -274,34 +312,47 @@ function ChannelModal({
       if (!list.length) errs.recipients = "Add at least one recipient.";
       else if (list.some((r) => !/^\S+@\S+\.\S+$/.test(r))) errs.recipients = "One of the addresses isn't valid.";
       else if (list.length > 20) errs.recipients = "Up to 20 recipients.";
-    } else if (!/^https:\/\//i.test(url.trim())) errs.url = "Use an https:// URL.";
+    } else if (kind === "webhook") {
+      // http:// is allowed only for development receivers the server allowlists; the server decides (A-07).
+      if (!/^https?:\/\//i.test(url.trim())) errs.url = "Use an https:// URL.";
+    } else if (isChat(kind)) {
+      if (!channel && !/^https:\/\//i.test(url.trim())) errs.url = "Paste the webhook URL (it starts with https://).";
+    } else if (kind === "telegram") {
+      if (!channel && !botToken.trim()) errs.bot_token = "Paste the bot token from @BotFather.";
+      if (!chatId.trim()) errs.chat_id = "Enter the chat id.";
+    } else if (kind === "sms" && !/^\+[1-9]\d{6,14}$/.test(phone.replace(/[\s()-]/g, ""))) errs.phone = "Use international format, e.g. +919812345678.";
     if (!events.length) errs.events = "Choose at least one event.";
     setFe(errs);
     if (Object.keys(errs).length) return;
     setBusy(true);
     setError(null);
-    const body: Record<string, unknown> = {
-      name: name.trim(),
-      events,
-      client_id: clientId || null,
-      is_default: isDefault,
-      enabled,
-      ...(kind === "email" ? { recipients: list } : { url: url.trim() }),
-    };
+    const target: Record<string, unknown> =
+      kind === "email"
+        ? { recipients: list }
+        : kind === "webhook" || isChat(kind)
+          ? url.trim()
+            ? { url: url.trim() }
+            : {}
+          : kind === "telegram"
+            ? { chat_id: chatId.trim(), ...(botToken.trim() ? { bot_token: botToken.trim() } : {}) }
+            : { phone: phone.replace(/[\s()-]/g, ""), via };
+    const body: Record<string, unknown> = { name: name.trim(), events, client_id: clientId || null, is_default: isDefault, enabled, ...target };
     try {
       const r = channel
         ? await api<Channel>(`/notification-channels/${channel.id}`, { method: "PATCH", body })
         : await api<Channel>("/notification-channels", { body: { kind, ...body } });
-      toast({ kind: "success", title: channel ? "Channel saved" : "Channel created" });
+      toast({ kind: "success", title: channel ? "Channel saved" : "Channel created", description: channel ? undefined : "Press Test to send a sample alert." });
       onSaved(r.data);
       onClose();
     } catch (err) {
       if (err instanceof ApiError) {
-        const f = err.fieldErrors;
         const mapped: Record<string, string> = {};
-        for (const [k, v] of Object.entries(f)) mapped[k.split(".")[0]] = v;
+        for (const [k, v] of Object.entries(err.fieldErrors)) mapped[k.split(".")[0]] = v;
         if (err.code === "RECIPIENTS_REQUIRED") mapped.recipients = err.message;
-        if (["URL_REQUIRED", "HTTPS_REQUIRED", "BLOCKED_DESTINATION"].includes(err.code)) mapped.url = err.message;
+        if (["URL_REQUIRED", "HTTPS_REQUIRED", "BLOCKED_DESTINATION", "INVALID_WEBHOOK_URL"].includes(err.code)) mapped.url = err.message;
+        if (["TOKEN_REQUIRED", "INVALID_TOKEN"].includes(err.code)) mapped.bot_token = err.message;
+        if (err.code === "INVALID_CHAT_ID") mapped.chat_id = err.message;
+        if (["INVALID_PHONE", "SMS_NOT_CONFIGURED"].includes(err.code)) mapped.phone = err.message;
         if (Object.keys(mapped).length) setFe(mapped);
         else setError(err);
       } else setError(err);
@@ -321,7 +372,7 @@ function ChannelModal({
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" form="channel-form" loading={busy} disabled={kind === "webhook" && !webhooksAllowed && !channel}>
+          <Button type="submit" form="channel-form" loading={busy} disabled={(kind === "webhook" && !webhooksAllowed && !channel) || (kind === "sms" && !smsReady && !channel)}>
             {channel ? "Save changes" : "Create channel"}
           </Button>
         </>
@@ -329,23 +380,21 @@ function ChannelModal({
     >
       <form id="channel-form" onSubmit={submit} noValidate className="grid gap-4">
         {!channel && (
-          <div role="radiogroup" aria-label="Channel type" className="grid grid-cols-2 gap-2">
-            {(
-              [
-                { id: "email", label: "Email", Icon: Mail, d: "Send to one or more addresses." },
-                { id: "webhook", label: "Webhook", Icon: Webhook, d: "Signed JSON POST to your endpoint." },
-              ] as const
-            ).map((o) => (
+          <div role="radiogroup" aria-label="Channel type" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {KINDS.map((o) => (
               <button
                 key={o.id}
                 type="button"
                 role="radio"
                 aria-checked={kind === o.id}
-                onClick={() => setKind(o.id)}
-                className={cn("flex items-start gap-3 rounded-[8px] border px-3 py-2.5 text-left transition-colors", kind === o.id ? "border-accent bg-accent-soft" : "border-line hover:border-line-strong")}
+                onClick={() => {
+                  setKind(o.id);
+                  setFe({});
+                }}
+                className={cn("flex items-start gap-2.5 rounded-[8px] border px-3 py-2.5 text-left transition-colors", kind === o.id ? "border-accent bg-accent-soft" : "border-line hover:border-line-strong")}
               >
-                <o.Icon className="mt-0.5 size-4 text-muted" aria-hidden />
-                <span>
+                <o.Icon className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
+                <span className="min-w-0">
                   <span className="block text-[13.5px] font-medium text-ink">{o.label}</span>
                   <span className="block text-[12px] text-muted">{o.d}</span>
                 </span>
@@ -356,17 +405,70 @@ function ChannelModal({
         {kind === "webhook" && !webhooksAllowed && !channel && (
           <UpgradeNotice error={new ApiError(402, "FEATURE_NOT_IN_PLAN", `Webhook notifications are not included in your ${planName ?? "current"} plan.`)} />
         )}
+        {info.steps && (
+          <div className="rounded-[10px] border border-line bg-bg px-3.5 py-3">
+            <p className="mb-1.5 text-[12.5px] font-semibold uppercase tracking-wide text-muted">How to set it up</p>
+            <ol className="list-decimal space-y-1 pl-4 text-[13px] text-ink">
+              {info.steps.map((st) => (
+                <li key={st}>{st}</li>
+              ))}
+            </ol>
+          </div>
+        )}
         <Field label="Name" error={fe.name} required>
-          {(p) => <Input {...p} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={kind === "email" ? "On-call team" : "Ops webhook"} />}
+          {(p) => <Input {...p} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={kind === "email" ? "On-call team" : kind === "webhook" ? "Ops webhook" : `${info.label} alerts`} />}
         </Field>
-        {kind === "email" ? (
+        {kind === "email" && (
           <Field label="Recipients" error={fe.recipients} hint="Separate addresses with commas or new lines. Up to 20." required>
             {(p) => <Textarea {...p} rows={2} value={recipients} onChange={(e) => setRecipients(e.target.value)} className="font-mono text-[13px]" placeholder="oncall@agency.com, cto@client.com" />}
           </Field>
-        ) : (
+        )}
+        {kind === "webhook" && (
           <Field label="Endpoint URL" error={fe.url} hint={channel ? "Leave as is to keep the current URL." : "Must be https. We sign every request; the secret is shown once after creating."} required>
             {(p) => <Input {...p} type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} className="font-mono text-[13px]" placeholder="https://hooks.example.com/pulseboard" />}
           </Field>
+        )}
+        {isChat(kind) && (
+          <Field
+            label="Webhook URL"
+            error={fe.url}
+            hint={channel ? `Saved: ${channel.target ?? "hidden"}. Leave empty to keep it, or paste a new one.` : "Stored encrypted. We only ever show the last few characters."}
+            required={!channel}
+          >
+            {(p) => <Input {...p} type="url" inputMode="url" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} className="font-mono text-[13px]" placeholder={kind === "slack" ? "https://hooks.slack.com/services/…" : kind === "discord" ? "https://discord.com/api/webhooks/…" : "https://…webhook.office.com/…"} />}
+          </Field>
+        )}
+        {kind === "telegram" && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Bot token" error={fe.bot_token} hint={channel ? "Leave empty to keep the saved token." : "Stored encrypted."} required={!channel}>
+              {(p) => <Input {...p} type="password" autoComplete="off" value={botToken} onChange={(e) => setBotToken(e.target.value)} className="font-mono text-[13px]" placeholder="123456789:AA…" />}
+            </Field>
+            <Field label="Chat id" error={fe.chat_id} required>
+              {(p) => <Input {...p} value={chatId} onChange={(e) => setChatId(e.target.value)} className="font-mono text-[13px]" placeholder="-1001234567890" />}
+            </Field>
+          </div>
+        )}
+        {kind === "sms" && (
+          <>
+            {kinds.data && !smsReady && (
+              <p role="alert" className="rounded-[8px] border border-[#f0d9b5] bg-warn-soft px-3 py-2.5 text-[13px] text-[#8a5410]">
+                {via === "whatsapp" ? "WhatsApp" : "SMS"} isn&apos;t set up on this server yet. The server owner needs to add Twilio credentials (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and a sender number).
+              </p>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Send by">
+                {(p) => (
+                  <Select {...p} value={via} onChange={(e) => setVia(e.target.value as "sms" | "whatsapp")}>
+                    <option value="sms">SMS text message</option>
+                    <option value="whatsapp">WhatsApp</option>
+                  </Select>
+                )}
+              </Field>
+              <Field label="Phone number" error={fe.phone} hint="International format with country code." required>
+                {(p) => <Input {...p} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="font-mono text-[13px]" placeholder="+919812345678" />}
+              </Field>
+            </div>
+          </>
         )}
         <fieldset>
           <legend className="text-[13px] font-medium text-ink">Events</legend>
@@ -380,7 +482,7 @@ function ChannelModal({
                   onChange={(e) => setEvents((cur) => (e.target.checked ? [...cur, ev.id] : cur.filter((x) => x !== ev.id)))}
                 />
                 <span>
-                  <span className="block font-mono text-[12.5px] text-ink">{ev.id}</span>
+                  <span className="block text-[13px] text-ink">{ev.label}</span>
                   <span className="block text-[12px] text-muted">{ev.hint}</span>
                 </span>
               </label>

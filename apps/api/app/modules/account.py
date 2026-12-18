@@ -435,6 +435,7 @@ def deletion_preview(user: User = Depends(get_current_user_unverified), db: Sess
             "workspaces_deleted": [{"id": str(w.id), "name": w.name} for w in sole],
             "workspaces_left": len(other),
             "purge_days": get_settings().account_purge_days,
+            "purge_on": iso(datetime.now(timezone.utc) + timedelta(days=get_settings().account_purge_days)),
             "two_factor_required": user.totp_enabled_at is not None,
         }
     )

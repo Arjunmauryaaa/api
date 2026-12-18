@@ -35,6 +35,9 @@ import { useNow } from "@/components/app/ops/hooks";
 import { ErrorState } from "@/components/app/ui";
 import { useViewMode } from "@/components/app/view-mode";
 import { CheckLine, PlainStatus, ReasonBlock, Rich, Section, SimplePage, SimpleSkeleton, SoftCard, Strip, StripLegend, Term, type QA, type StripCell } from "./kit";
+import { ReliabilityNotes } from "@/components/app/monitoring/reliability-notes";
+import { WriteConfirmDialog, WriteHeldCallout, needsWriteConfirm } from "@/components/app/monitoring/write-guard";
+import { locationsLabel } from "@/lib/reliability";
 import { alertedFromTimeline, monitorReason, useAlertChannels, type IncidentWithCause, type MonitorWithFailure } from "./data";
 
 type Result = CheckResult & WithDiagnosis;
@@ -43,7 +46,8 @@ const HELP: QA[] = [
   { q: "How often do you check?", a: "On the schedule shown under the status, for example every 5 minutes. “Check now” runs one extra check straight away." },
   { q: "What do the coloured blocks mean?", a: "Each block is one hour. Green: it worked. Amber: it answered but slowly. Red: it failed at least once. Grey: no checks in that hour." },
   { q: "What is “What we check”?", a: "The rules each check must pass, written as sentences. A green tick means it passed on the latest check; a red cross means it failed." },
-  { q: "When do you email me?", a: "When the API fails twice in a row we open a problem and email your alert contacts. We email again when it recovers." },
+  { q: "When do you email me?", a: "When a check fails we check again first (from another location if we have one). Only if it fails again do we open a problem and email your alert contacts. We email again when it recovers." },
+  { q: "What does “flaky” mean?", a: "The first check failed but the re-check a moment later worked. We don't alert for that, but if it happens often the API may be unreliable." },
   { q: "I need the numbers.", a: "Click “Show technical details” to see response times, status codes, raw responses and every setting." },
 ];
 
@@ -55,6 +59,7 @@ export function SimpleMonitor() {
   const now = useNow(30000);
   const [range, setRange] = useState<"24h" | "7d">("24h");
   const [busy, setBusy] = useState<null | "run" | "pause" | "resume">(null);
+  const [writeOpen, setWriteOpen] = useState(false);
 
   const detail = useApi<MonitorWithFailure>(`/monitors/${monitorId}`, undefined, { refreshMs: 30000 });
   const results = useApi<Result[]>(`/monitors/${monitorId}/results`, { range: "7d", page_size: 10 }, { refreshMs: 30000 });
@@ -94,6 +99,7 @@ export function SimpleMonitor() {
   }
 
   async function pauseResume(action: "pause" | "resume") {
+    if (action === "resume" && m && needsWriteConfirm(m)) return setWriteOpen(true); // changes data: needs its own "yes"
     setBusy(action);
     try {
       await api(`/monitors/${monitorId}/${action}`, { method: "POST" });
@@ -173,6 +179,10 @@ export function SimpleMonitor() {
         </>
       }
     >
+      <ReliabilityNotes monitor={m} simple className="mb-0" />
+      <WriteHeldCallout monitor={m} canManage={can("manage")} onDone={detail.reload} />
+      <WriteConfirmDialog monitor={m} open={writeOpen} onClose={() => setWriteOpen(false)} onDone={detail.reload} />
+
       {/* Status */}
       <SoftCard tone={STATUS_WORDS[k].tone} className="p-6 sm:p-7">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
@@ -180,6 +190,7 @@ export function SimpleMonitor() {
             <PlainStatus k={k} size="lg" />
             <p className="mt-3 text-[15px] text-muted">
               {m.last_checked_at ? `Checked ${relTime(m.last_checked_at, now)}` : "Not checked yet"}
+              {m.last_checked_at && <> · {locationsLabel(m.check_locations).toLowerCase()}</>}
               {k === "working" && speed && <> · {speed}</>}
               {since && (k === "down" || k === "slow") && <> · not working {sinceWords(since, now, user.timezone)} ({durationShort((now - new Date(since).getTime()) / 1000)})</>}
             </p>

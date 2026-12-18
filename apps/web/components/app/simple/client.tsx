@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { ChevronDown, Share2 } from "lucide-react";
+import { CalendarClock, ChevronDown, Globe, Share2 } from "lucide-react";
 import { api, ApiError, useApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
@@ -125,6 +125,23 @@ export function SimpleClient() {
             ))}
           </ul>
         )}
+      </Section>
+
+      <Section title="Keep your client in the loop" sub="Two ways to show your client how their APIs are doing, without them asking.">
+        <div className="grid gap-3 md:grid-cols-2">
+          <Link href={`/app/clients/${clientId}/status-page`} className="surface-elevated group rounded-[14px] border border-line/90 px-5 py-4 hover:border-accent">
+            <span className="flex items-center gap-2 text-[16px] font-semibold text-ink">
+              <Globe className="size-4 text-accent" aria-hidden /> Status page
+            </span>
+            <span className="mt-1 block text-[14px] text-muted">A public page in {c.name}&apos;s colours that shows if everything is working. Their customers can subscribe to updates.</span>
+          </Link>
+          <Link href={`/app/clients/${clientId}/auto-reports`} className="surface-elevated group rounded-[14px] border border-line/90 px-5 py-4 hover:border-accent">
+            <span className="flex items-center gap-2 text-[16px] font-semibold text-ink">
+              <CalendarClock className="size-4 text-accent" aria-hidden /> Monthly report by email
+            </span>
+            <span className="mt-1 block text-[14px] text-muted">We email {c.name} a short, branded report every week or month, automatically.</span>
+          </Link>
+        </div>
       </Section>
 
       {typeof sharing === "string" && sharing !== "creating" && <ShareModal open reportId={sharing} onClose={() => setSharing(null)} onCreated={() => {}} />}

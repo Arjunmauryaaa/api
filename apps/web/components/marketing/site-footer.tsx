@@ -2,8 +2,16 @@ import Link from "next/link";
 import { ArrowUpRight, Mail, ShieldCheck } from "lucide-react";
 import { SITE } from "@/lib/site";
 import { Container } from "./container";
+import { CookieSettingsButton } from "./cookie-consent";
 import { Logo } from "./logo";
 import "./shade.css";
+
+const LEGAL: { href: string; label: string }[] = [
+  { href: "/acceptable-use", label: "Acceptable use" },
+  { href: "/refund-policy", label: "Refunds" },
+  { href: "/dpa", label: "DPA" },
+  { href: "/subprocessors", label: "Subprocessors" },
+];
 
 const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
   {
@@ -94,6 +102,14 @@ export function SiteFooter() {
           <p>
             © {new Date().getFullYear()} {SITE.name}. All rights reserved.
           </p>
+          <nav aria-label="Legal" className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            {LEGAL.map((l) => (
+              <Link key={l.href} href={l.href} className="text-white/55 transition-colors hover:text-white">
+                {l.label}
+              </Link>
+            ))}
+            <CookieSettingsButton className="text-white/55 transition-colors hover:text-white" />
+          </nav>
           <Link href="/status" className="group inline-flex items-center gap-1.5 text-white/55 transition-colors hover:text-white">
             View system status
             <ArrowUpRight className="size-3.5 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />

@@ -5,20 +5,21 @@ import { SITE } from "@/lib/site";
 
 export const metadata = pageMetadata({
   title: "Cookie Policy",
-  description: `${SITE.name} uses only strictly necessary cookies for sign-in and security. No advertising or cross-site tracking cookies.`,
+  description: `${SITE.name} uses strictly necessary cookies for sign-in and security, and optional analytics only with your consent. No advertising or cross-site tracking.`,
   path: "/cookies",
 });
 
 const TOC = [
   { id: "what-we-use", label: "Cookies we use" },
   { id: "what-we-dont", label: "What we don't use" },
-  { id: "consent", label: "Why there is no cookie banner" },
+  { id: "consent", label: "Your choice" },
   { id: "control", label: "Controlling cookies" },
   { id: "contact", label: "Contact" },
 ];
 
 const SUMMARY = [
-    "We use only strictly necessary cookies: to keep you signed in and to protect forms.",
+    "Strictly necessary cookies keep you signed in and protect forms; they are always on.",
+    "Optional analytics run only if you choose \"Allow analytics\", and you can change your mind any time.",
     "No advertising cookies, no cross-site tracking and no social media pixels.",
     "Some free-tool preferences may live in your browser's local storage and never reach us.",
     "Blocking cookies only affects signing in; public pages and free tools keep working.",
@@ -29,10 +30,10 @@ export default function CookiesPage() {
     <LegalPage
       path="/cookies"
       title="Cookie policy"
-      lead="Which cookies we set, why, and why you will not see a cookie banner here."
+      lead="Which cookies we set, why, and how to change your choice."
       updated="2026-12-17"
       updatedLabel="17 December 2026"
-      notice="Template: to be reviewed by legal counsel before launch. Cookie names below are descriptive and will be replaced with the exact names used in production."
+      reviewNote="Template: to be reviewed by legal counsel before launch. Cookie names below are descriptive and will be replaced with the exact names used in production."
       summary={SUMMARY}
       toc={TOC}
     >
@@ -60,6 +61,18 @@ export default function CookiesPage() {
                   <td>Until you sign out or the session expires</td>
                 </tr>
                 <tr>
+                  <td>pb_consent</td>
+                  <td>Remembers whether you allowed optional analytics, so we don&apos;t ask on every visit.</td>
+                  <td>Strictly necessary</td>
+                  <td>1 year</td>
+                </tr>
+                <tr>
+                  <td>Analytics (only if you allow it)</td>
+                  <td>Counts page views and the free tools used, without identifying you or tracking you across sites.</td>
+                  <td>Optional</td>
+                  <td>Up to 1 year</td>
+                </tr>
+                <tr>
                   <td>Security token</td>
                   <td>Protects forms and account actions against cross-site request forgery, where used.</td>
                   <td>Strictly necessary</td>
@@ -79,14 +92,14 @@ export default function CookiesPage() {
               <li>No selling or sharing of cookie data with third parties.</li>
             </ul>
             <p>
-              If we ever add optional analytics or other non-essential cookies, we will update this policy first and ask
-              for your consent where the law requires it.
+              If we add any other non-essential cookies, we will update this policy first and ask for your consent.
             </p>
 
-            <h2 id="consent">Why there is no cookie banner</h2>
+            <h2 id="consent">Your choice</h2>
             <p>
-              Strictly necessary cookies do not require consent under most cookie laws, because the service cannot work
-              without them. Since we do not use any other cookies, we do not show a consent banner.
+              Strictly necessary cookies don&apos;t need consent, because the service can&apos;t work without them. Optional
+              analytics are off until you choose &quot;Allow analytics&quot; in the cookie banner. To change your choice,
+              use <strong>Cookie settings</strong> at the bottom of any page.
             </p>
 
             <h2 id="control">Controlling cookies</h2>

@@ -13,8 +13,10 @@ import { EmptyState, ErrorState, PageHeader, Pagination, SkeletonRows, TableWrap
 import { ClientFormModal } from "@/components/app/monitoring/client-form";
 import { FilterBar, FilterSelect, HealthBadge, SearchInput } from "@/components/app/monitoring/controls";
 import { SortTh } from "@/components/app/monitoring/entities/shared";
+import { ByViewMode } from "@/components/app/view-mode";
+import { SimpleClients } from "@/components/app/simple/clients";
 
-export default function ClientsPage() {
+function DetailedClientsPage() {
   const { can } = useSession();
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -152,4 +154,9 @@ export default function ClientsPage() {
       <ClientFormModal open={adding} onClose={() => setAdding(false)} onSaved={(c) => router.push(`/app/clients/${c.id}`)} />
     </>
   );
+}
+
+/** Simple mode (plain-English cards) by default; the full table in Detailed mode. */
+export default function ClientsPage() {
+  return <ByViewMode simple={<SimpleClients />} detailed={<DetailedClientsPage />} />;
 }

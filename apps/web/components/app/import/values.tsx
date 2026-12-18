@@ -69,9 +69,9 @@ export function ValuesSection({ data, state, set }: { data: ImportData; state: F
     <section aria-labelledby="vals-h" className="flex min-w-0 flex-col gap-3">
       <div>
         <h3 id="vals-h" className="text-[14px] font-semibold text-ink">
-          Values in the requests
+          Details the APIs need
         </h3>
-        <p className="mt-0.5 text-[12.5px] text-muted">Nothing here is required. We fill what we can; anything left over can be finished later.</p>
+        <p className="mt-0.5 text-[12.5px] text-muted">Things like an ID or a shop name that go into an API&apos;s address. Nothing here is required: we fill what we can, and the rest can be finished later.</p>
       </div>
 
       {filled.length > 0 && (
@@ -84,7 +84,7 @@ export function ValuesSection({ data, state, set }: { data: ImportData; state: F
           >
             <CheckCircle2 className="size-4 shrink-0 text-ok" aria-hidden />
             <span className="min-w-0 flex-1 font-medium text-ink">
-              {filled.length} value{filled.length === 1 ? "" : "s"} filled from your {data.format === "postman" ? "collection" : "file"}
+              {filled.length} value{filled.length === 1 ? "" : "s"} filled in from your file
             </span>
             <span className="text-[12px] text-muted">{open ? "Hide" : "Review"}</span>
             <ChevronDown className={cn("size-4 text-muted transition-transform", open && "rotate-180")} aria-hidden />
@@ -111,7 +111,7 @@ export function ValuesSection({ data, state, set }: { data: ImportData; state: F
       {chained.length > 0 && (
         <div className="min-w-0 rounded-[11px] border border-accent/25 bg-accent-soft/30 px-3.5 py-3">
           <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
-            <Link2 className="size-4 text-accent" aria-hidden /> {chained.length} set automatically from other requests
+            <Link2 className="size-4 text-accent" aria-hidden /> {chained.length} filled in by another API (for example, a login that hands out a key)
           </p>
           <ul className="mt-2 flex flex-col gap-1.5">
             {chained.map((v) => (
@@ -125,7 +125,7 @@ export function ValuesSection({ data, state, set }: { data: ImportData; state: F
                   </span>
                 )}
                 {captured.has(v.name) && (
-                  <span className="max-w-full truncate rounded-full bg-ok-soft px-2 py-px font-mono text-[11px] text-ok">captured: {captured.get(v.name)}</span>
+                  <span className="max-w-full truncate rounded-full bg-ok-soft px-2 py-px font-mono text-[11px] text-ok">got: {captured.get(v.name)}</span>
                 )}
               </li>
             ))}
@@ -157,7 +157,7 @@ export function ValuesSection({ data, state, set }: { data: ImportData; state: F
             <CircleHelp className="size-4 text-muted" aria-hidden /> {unknown.length} detail{unknown.length === 1 ? "" : "s"} we couldn’t find (optional)
           </p>
           <p className="mt-0.5 text-[12px] text-muted">
-            Leave them blank: those endpoints are still imported, paused under “Needs details”, and anyone can finish them later.
+            Leave them blank: those APIs are still added, paused under “Needs details”, and anyone can finish them later.
           </p>
           <ul className="mt-2 grid gap-2 sm:grid-cols-2">
             {unknown.map((v) => (
@@ -165,7 +165,7 @@ export function ValuesSection({ data, state, set }: { data: ImportData; state: F
                 <p className="mb-1 truncate text-[12px] font-medium text-ink">
                   {label(v.name)}{" "}
                   <span className="font-normal text-muted">
-                    · used by {v.used_by} endpoint{v.used_by === 1 ? "" : "s"}
+                    · used by {v.used_by} API{v.used_by === 1 ? "" : "s"}
                   </span>
                 </p>
                 {input(v, "Optional")}

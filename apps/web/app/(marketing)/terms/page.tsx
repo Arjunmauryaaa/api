@@ -40,7 +40,7 @@ export default function TermsPage() {
       lead="The rules for using the website, the free tools and the monitoring service, written in plain language."
       updated="2026-12-17"
       updatedLabel="17 December 2026"
-      notice="Template: to be reviewed by legal counsel before launch. This document summarises intended terms in plain language and is not yet a final legal text."
+      reviewNote="Template: to be reviewed by legal counsel before launch. This document summarises intended terms in plain language and is not yet a final legal text."
       summary={SUMMARY}
       toc={TOC}
     >
@@ -66,7 +66,10 @@ export default function TermsPage() {
               <li>Circumvent rate limits, plan limits or security controls.</li>
               <li>Store or transmit unlawful content, or infringe others&apos; rights.</li>
             </ul>
-            <p>We may suspend monitors or accounts that violate these rules or put the service or others at risk.</p>
+            <p>
+              We may suspend monitors or accounts that violate these rules or put the service or others at risk. The full
+              rules are in our <Link href="/acceptable-use">acceptable use policy</Link>.
+            </p>
 
             <h2 id="your-data">3. Your data</h2>
             <p>
@@ -79,12 +82,22 @@ export default function TermsPage() {
             <h2 id="plans">4. Plans, billing and cancellation</h2>
             <ul>
               <li>The free plan is free of charge, with the limits shown on the pricing page. We may change free plan limits with notice.</li>
-              <li>Paid plans are billed in advance, monthly or annually, in the currency shown at checkout. Taxes may apply.</li>
+              <li>
+                Paid plans are billed in advance, monthly or annually, in the currency shown at checkout (INR through
+                Razorpay in India, USD through Stripe elsewhere). Taxes may apply.
+              </li>
+              <li>
+                Upgrades take effect once payment is confirmed, with credit for unused time on your current plan.
+                Downgrades take effect at the end of the period you have paid for.
+              </li>
               <li>
                 You can cancel at any time. Your plan stays active until the end of the paid period and then moves to the
                 free plan; data beyond free plan limits may become read-only or be removed after notice.
               </li>
-              <li>Except where required by law, payments are non-refundable.</li>
+              <li>
+                Refunds follow our <Link href="/refund-policy">refund policy</Link>. Where we process personal data on
+                your behalf, our <Link href="/dpa">data processing agreement</Link> applies.
+              </li>
               <li>We will give at least 30 days&apos; notice before changing the price of an existing subscription.</li>
             </ul>
 

@@ -155,6 +155,7 @@ export function whoLabel(who: DiagnosisWho | null | undefined): string | null {
   if (who === "api_provider") return "The API provider's side";
   if (who === "your_settings") return "Your settings";
   if (who === "network") return "Network";
+  if (who === "third_party") return "A third-party service (not yours)";
   return null;
 }
 

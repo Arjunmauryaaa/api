@@ -96,7 +96,7 @@ export function CollectionRunner({
     <div className="min-w-0 rounded-[12px] border border-line bg-bg/60">
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold text-ink">Run collection</h3>
+          <h3 className="text-[14px] font-semibold text-ink">Try them once</h3>
           <p className="mt-0.5 text-[12.5px] text-muted">
             We send each request once, in the right order, and pass values along (like a sign-in token or a new record’s ID). Requests that
             change data only run if you say so.
@@ -109,7 +109,7 @@ export function CollectionRunner({
             </Button>
           ) : (
             <Button onClick={plan} loading={planning}>
-              {run ? <RotateCcw className="size-3.5" /> : <Play className="size-3.5" />} {run ? "Run again" : "Run collection"}
+              {run ? <RotateCcw className="size-3.5" /> : <Play className="size-3.5" />} {run ? "Try again" : "Try them all"}
             </Button>
           )}
         </div>
@@ -165,10 +165,10 @@ export function CollectionRunner({
           >
             <p className="text-[13px] text-ink">
               {s.failed === 0 ? "Everything that ran worked." : `${s.failed} request${s.failed === 1 ? "" : "s"} failed; see the reasons above.`}{" "}
-              <span className="text-muted">Captured values are filled in for you.</span>
+              <span className="text-muted">Values one API hands to another (like a login key) are filled in for you.</span>
             </p>
             <Button onClick={onMonitor}>
-              Monitor these <ArrowRight className="size-4" />
+              Watch these <ArrowRight className="size-4" />
             </Button>
           </motion.div>
         )}

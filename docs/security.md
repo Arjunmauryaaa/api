@@ -27,8 +27,13 @@
   server-side sessions (revocable; password change/reset signs out other sessions).
 - Roles owner/admin/member/viewer (app/core/permissions.py); nobody can grant a role above their own;
   last owner can't be removed; members can be restricted to selected clients.
-- Rate limits on signup, login, reset, invitations, public probe, run-now and test requests
-  (in-process; use Redis when running several API instances).
+- Rate limits on signup, login, verification, reset, invitations, public probe, reports, run-now and test requests.
+  Login counts only *failed* attempts: 10 per account+IP and 50 per IP per 15 min, 100 per account per hour, so
+  one office behind a NAT is not locked out and an attacker cannot lock a victim out from other networks.
+  Storage (`RATE_LIMIT_BACKEND`): `memory` (one API process), `postgres` (shared `rate_limit_counters` table) or
+  `redis` (`REDIS_URL`); shared stores fail open if unreachable.
+- Client IPs come from `X-Forwarded-For` only when the direct peer is in `TRUSTED_PROXIES` (Caddy / Docker
+  network in production); the header is read right-to-left so spoofed values are ignored.
 - Audit log of significant actions.
 
 ## Payments
@@ -43,3 +48,10 @@
 ## Privacy defaults
 - Response bodies are **not** retained unless a workspace enables it; only status, timings and the JSON
   shape (paths and types, no values) are stored. History is pruned per plan retention.
+
+## Production hardening (see docs/deploy.md)
+- Web: Content-Security-Policy (no third-party scripts; `frame-ancestors 'self'`), HSTS, X-Frame-Options,
+  Referrer-Policy, Permissions-Policy, COOP. API: strict CORS from `CORS_ORIGINS`, HSTS, `X-Request-ID` on every response.
+- Dev-only endpoints (`/api/v1/dev/mailbox`, OpenAPI docs, sandbox payment/simulation routes) are not served in production.
+- Sentry (optional) never receives request bodies, cookies, auth headers, query strings, local variables or user data.
+- Containers run as non-root; only Caddy exposes ports; Caddy only issues certificates for verified status-page domains.

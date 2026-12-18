@@ -15,9 +15,9 @@ import { MethodTag } from "@/components/ui/status";
 import { ChoiceCard, Chip, Readable, type FlowState, type RowEdit } from "./shared";
 
 const PRESETS: { id: Preset; title: string; body: string }[] = [
-  { id: "basic", title: "Basic", body: "Checks the endpoint is reachable and answers with the right status." },
-  { id: "recommended", title: "Recommended", body: "Basic, plus a response-time limit and the important fields being present (or the documented format)." },
-  { id: "strict", title: "Strict", body: "Recommended, plus the full response format and that the answer is JSON. Catches breaking changes early." },
+  { id: "basic", title: "Basic", body: "Checks the API answers and says “OK” (no error)." },
+  { id: "recommended", title: "Recommended", body: "Basic, plus a speed limit and that the important information is in the answer." },
+  { id: "strict", title: "Strict", body: "Recommended, plus the exact layout of the answer, so we spot it the moment a developer changes it." },
 ];
 
 export function ChecksStep({
@@ -70,7 +70,7 @@ export function ChecksStep({
       <section aria-labelledby="test-h" className="flex min-w-0 flex-col gap-3">
         {runner}
         <h3 id="test-h" className="mt-1 text-[14px] font-semibold text-ink">
-          Checks for each endpoint {tested > 0 && <span className="font-normal text-muted">· based on the test run</span>}
+          Checks for each API {tested > 0 && <span className="font-normal text-muted">· based on the test run</span>}
         </h3>
         <ul className="flex flex-col gap-2">
           {selected.map((c, i) => (
@@ -140,7 +140,7 @@ export function ChecksStep({
 function StateIcon({ s, testing }: { s?: SampleResult; testing: boolean }) {
   if (!s) return testing ? <Loader2 className="size-4 animate-spin text-accent" aria-label="Testing" /> : <CircleDashed className="size-4 text-muted" aria-label="Not tested" />;
   if (s.state === "ok") return <CheckCircle2 className="size-4 text-ok" aria-label="Answered" />;
-  if (s.state === "needs_credentials") return <KeyRound className="size-4 text-info" aria-label="Waiting for sign-in" />;
+  if (s.state === "needs_credentials") return <KeyRound className="size-4 text-info" aria-label="Waiting for login details" />;
   if (s.state === "blocked") return <ShieldAlert className="size-4 text-bad" aria-label="Blocked" />;
   if (s.state === "needs_values") return <CircleDashed className="size-4 text-info" aria-label="Waiting for a value" />;
   return <XCircle className="size-4 text-bad" aria-label="Problem" />;

@@ -4,7 +4,7 @@ import { SimpleApis } from "@/components/app/simple/apis";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Activity, Archive, FolderInput, Pause, Play, Plus, SearchX, Upload, X } from "lucide-react";
+import { Activity, Archive, FolderInput, Pause, Play, Plus, SearchX, Upload, Waypoints, X } from "lucide-react";
 import { api, buildQuery, useApi } from "@/lib/api";
 import { ENVIRONMENTS } from "@/lib/format";
 import type { MonitorSummary, Project } from "@/lib/types";
@@ -96,8 +96,14 @@ function MonitorsView() {
         title="API Monitors"
         description="Every endpoint you check for your clients, worst status first."
         actions={
-          canManage && (
+          canManage ? (
             <>
+              <ButtonLink variant="ghost" href="/app/monitors/archived">
+                <Archive className="size-4" /> Archived
+              </ButtonLink>
+              <ButtonLink variant="secondary" href="/app/monitors/dependencies">
+                <Waypoints className="size-4" /> Third-party services
+              </ButtonLink>
               <ButtonLink variant="secondary" href={filters.project_id ? `/app/monitors/import?project_id=${filters.project_id}` : "/app/monitors/import"}>
                 <Upload className="size-4" /> Import APIs
               </ButtonLink>
@@ -105,6 +111,10 @@ function MonitorsView() {
                 <Plus className="size-4" /> Add monitor
               </ButtonLink>
             </>
+          ) : (
+            <ButtonLink variant="ghost" href="/app/monitors/archived">
+              <Archive className="size-4" /> Archived
+            </ButtonLink>
           )
         }
       />

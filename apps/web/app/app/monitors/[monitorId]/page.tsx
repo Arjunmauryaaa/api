@@ -22,6 +22,8 @@ import { SettingsTab } from "@/components/app/monitoring/monitor-detail/settings
 import { ValidationTab } from "@/components/app/monitoring/monitor-detail/validation-tab";
 import { MonitorAnalyticsTab } from "@/components/app/analytics/monitor-analytics";
 import { NeedsCredentialsCallout, SetupStepNote } from "@/components/app/import/needs-credentials";
+import { ReliabilityNotes } from "@/components/app/monitoring/reliability-notes";
+import { locationsLabel } from "@/lib/reliability";
 import { WriteConfirmDialog, WriteHeldCallout, needsWriteConfirm } from "@/components/app/monitoring/write-guard";
 
 type TabId = "overview" | "analytics" | "history" | "validation" | "responses" | "settings";
@@ -243,6 +245,8 @@ function DetailedMonitorDetailPage() {
         </div>
       )}
 
+      <ReliabilityNotes monitor={m} />
+
       <WhyFailingPanel lastFailure={(m as MonitorDetail & MonitorFailureInfo).last_failure} onEditChecks={canManage ? () => setTab("settings") : undefined} />
 
       <StatRow className="mb-6">
@@ -264,7 +268,11 @@ function DetailedMonitorDetailPage() {
           value={<span className="text-[18px]">{m.is_paused ? "Paused" : m.next_check_at ? timeAgo(m.next_check_at) : "—"}</span>}
           sub={`Every ${fmtInterval(m.interval_seconds)}`}
         />
-        <Stat label="Region" value={<span className="text-[16px]">{m.region}</span>} sub={`${m.history_days}-day history`} />
+        <Stat
+          label="Check locations"
+          value={<span className="text-[16px]">{locationsLabel(m.check_locations)}</span>}
+          sub={`${(m.check_locations?.regions ?? []).join(", ") || "primary"} · ${m.history_days}-day history`}
+        />
       </StatRow>
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} />

@@ -1060,7 +1060,9 @@ async def commit_import(import_id: str, body: CommitIn, ctx: WorkspaceContext = 
                      "If those records are deleted, edit the monitor's address.")
     if held_writes:
         shown = ", ".join(f"“{n}”" for n in held_writes[:4]) + (f" and {len(held_writes) - 4} more" if len(held_writes) > 4 else "")
-        notes.append(f"{shown} {'is' if len(held_writes) == 1 else 'are'} paused. {WRITE_NOTE}")
+        one = len(held_writes) == 1
+        notes.append(f"{shown} {'changes' if one else 'change'} data (creates/updates/deletes), so {'it is' if one else 'they are'} paused. "
+                     f"We won't run {'it' if one else 'them'} automatically unless you turn {'it' if one else 'them'} on.")
     if from_writes:
         shown = ", ".join(f"{_humanize(k)} (from “{n}”)" for k, n in list(from_writes.items())[:3])
         notes.append(f"{shown}: these IDs were created by the test run, so they aren't fixed into monitor addresses. "

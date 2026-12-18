@@ -426,10 +426,15 @@ def public_status_page(slug: str, request: Request, db: Session = Depends(get_db
 
 
 @public_router.get("/status-domains/resolve")
-def resolve_domain(request: Request, host: str = Query(..., max_length=253), db: Session = Depends(get_db)):
-    """Used by the web proxy: maps a verified custom domain to its page slug (nothing else)."""
+def resolve_domain(request: Request, host: str | None = Query(None, max_length=253),
+                   domain: str | None = Query(None, max_length=253), db: Session = Depends(get_db)):
+    """Maps a verified custom domain to its page slug (nothing else).
+
+    Used by the web proxy (`?host=`) and as Caddy's on-demand TLS `ask` endpoint (`?domain=`): a 200 means
+    "issue a certificate for this host", a 404 means "don't".
+    """
     limit(request, "status-resolve", 600, 60)
-    page = sp.page_for_host(db, host)
+    page = sp.page_for_host(db, host or domain or "")
     if page is None:
         raise not_found("Status page")
     return ok({"slug": page.slug})

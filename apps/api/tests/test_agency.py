@@ -277,25 +277,29 @@ def test_reminders_stop_after_acknowledge(client, mock_api):
     from app.models import Incident, NotificationDelivery
     from app.services.reminders import enqueue_reminders
 
+    def count(db, inc_id):
+        return len(list(db.execute(select(NotificationDelivery).where(
+            NotificationDelivery.event == "incident.reminder", NotificationDelivery.incident_id == inc_id)).scalars()))
+
     s = setup(client, mock_api)
     fail_and_recover(client, s, 0)
     inc_id = client.get("/api/v1/incidents?status=active", headers=H(s["ws"])).json()["data"][0]["id"]
     db = SessionLocal()
-    inc = db.get(Incident, __import__("uuid").UUID(inc_id))
+    inc = db.get(Incident, uuid.UUID(inc_id))
     later = inc.started_at + timedelta(minutes=31)
-    first = enqueue_reminders(db, now=later)  # one per alert channel
+    enqueue_reminders(db, now=later)
+    first = count(db, inc.id)  # one per alert channel
     assert first >= 1
-    assert enqueue_reminders(db, now=later) == 0  # deduplicated
+    enqueue_reminders(db, now=later)
+    assert count(db, inc.id) == first  # deduplicated
     db.close()
     deliver_pending()
     assert "nobody has said they're on it" in latest_email(s["owner"]["email"], "[Still down]")
     r = client.post(f"/api/v1/incidents/{inc_id}/acknowledge", json={}, headers=H(s["ws"]))
     assert r.status_code == 200, r.text
     db = SessionLocal()
-    assert enqueue_reminders(db, now=inc.started_at + timedelta(hours=3)) == 0
-    n = len(list(db.execute(select(NotificationDelivery).where(NotificationDelivery.event == "incident.reminder",
-                                                               NotificationDelivery.incident_id == inc.id)).scalars()))
-    assert n == first
+    enqueue_reminders(db, now=inc.started_at + timedelta(hours=3))
+    assert count(db, inc.id) == first  # "I'm on it" stopped further reminders
     db.close()
 
 

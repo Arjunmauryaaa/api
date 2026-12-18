@@ -113,7 +113,7 @@ export function BillingPage() {
       }
       let path = `/app/billing/checkout/${r.data.checkout_id}`;
       try {
-        path = new URL(r.data.checkout_url, window.location.origin).pathname;
+        if (r.data.checkout_url) path = new URL(r.data.checkout_url, window.location.origin).pathname;
       } catch {
         /* keep default */
       }

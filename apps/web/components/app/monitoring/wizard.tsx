@@ -468,7 +468,7 @@ function Review({ cfg, onEdit, tested }: { cfg: MonitorConfig; onEdit: (step: nu
         </Row>
         <Row k="JSON Schema">{cfg.json_schema.trim() ? "Configured" : "None"}</Row>
         <Row k="Change detection">{cfg.baseline_enabled ? `On · policy: ${cfg.change_policy}` : "Off"}</Row>
-        <Row k="Incident after">{cfg.failure_threshold} consecutive failure{cfg.failure_threshold === 1 ? "" : "s"}{cfg.degraded_creates_incident ? " (including degraded)" : ""}</Row>
+        <Row k="Incident after">{cfg.failure_threshold} consecutive failure{cfg.failure_threshold === 1 ? "" : "s"}{cfg.degraded_creates_incident ? " (including degraded)" : ""}{cfg.confirm_failures ? ", confirmed by a re-check" : ""}</Row>
       </Group>
       <Group onEdit={onEdit} title="Notifications" step={4}>
         <Row k="Channels">

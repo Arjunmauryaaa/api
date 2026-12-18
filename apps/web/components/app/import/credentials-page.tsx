@@ -74,7 +74,7 @@ export function CredentialsPage() {
     <>
       <PageHeader
         title="Complete setup"
-        description="These monitors were imported by a teammate and are waiting for a few details: sign-in values or IDs. Secrets are encrypted and never shown again; monitoring starts as soon as you save."
+        description="These imported APIs are waiting for a few details: login details or IDs. Passwords and keys are encrypted and never shown again; checks start as soon as you save."
         back={{ href: "/app/monitors", label: "Monitors" }}
       />
       {started.length > 0 && <StartedPanel ids={started} live={live.data} />}
@@ -91,7 +91,7 @@ export function CredentialsPage() {
           <EmptyState
             icon={ShieldCheck}
             title={started.length ? "All done" : "Nothing is waiting for details"}
-            description={started.length ? "Every monitor here has what it needs." : "Imported monitors that need sign-in details or IDs appear here."}
+            description={started.length ? "Every API here has what it needs." : "Imported APIs that need login details or IDs appear here."}
             action={<ButtonLink href="/app/monitors" variant="secondary">Go to monitors</ButtonLink>}
           />
         </Card>
@@ -139,7 +139,7 @@ function GroupForm({ list, onSaved }: { list: Pending[]; onSaved: (ids: string[]
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!credFilled || !valsFilled) return setError(new Error("Fill in every field first."));
-    if (!checked.size) return setError(new Error("Tick at least one monitor."));
+    if (!checked.size) return setError(new Error("Tick at least one API."));
     setBusy(true);
     setError(null);
     try {
@@ -176,7 +176,7 @@ function GroupForm({ list, onSaved }: { list: Pending[]; onSaved: (ids: string[]
         <div className="min-w-0">
           <h2 className="text-[14.5px] font-semibold text-ink">{label}</h2>
           <p className="text-[12.5px] text-muted">
-            {needVals.length ? "Fill once" : "One value"} for {list.length} monitor{list.length === 1 ? "" : "s"}
+            {needVals.length ? "Fill once" : "One value"} for {list.length} API{list.length === 1 ? "" : "s"}
             {a.requested_to?.length ? ` · requested ${a.requested_at ? timeAgo(a.requested_at) : ""}` : ""}
           </p>
         </div>
@@ -217,7 +217,7 @@ function GroupForm({ list, onSaved }: { list: Pending[]; onSaved: (ids: string[]
       <div className="flex flex-col gap-3 border-t border-line bg-[#fafbfd] px-4 py-3.5">
         <div className="grid gap-3 sm:grid-cols-2">
           {needVals.map((n) => (
-            <Field key={n} label={humanizeVar(n)} hint="For example the ID of a record that exists in this environment.">
+            <Field key={n} label={humanizeVar(n)} hint="For example the ID of a real order or customer on this site.">
               {(p) => <Input {...p} autoComplete="off" value={vals[n] ?? ""} onChange={(e) => setVals({ ...vals, [n]: e.target.value })} />}
             </Field>
           ))}
@@ -241,10 +241,17 @@ function GroupForm({ list, onSaved }: { list: Pending[]; onSaved: (ids: string[]
         <FormError error={error} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="flex items-center gap-1 text-[12px] text-muted">
-            <Lock className="size-3" aria-hidden /> Encrypted on save. Nobody can read it back.
+            {a.type === "bearer" || a.type === "api_key" || a.type === "basic" ? (
+              <>
+                <Lock className="size-3" aria-hidden /> Sign-in details are encrypted on save. Nobody can read them back.
+                {needVals.length > 0 && " IDs are saved as part of the address."}
+              </>
+            ) : (
+              "IDs are saved as part of the API’s address. They aren’t secret."
+            )}
           </p>
           <Button type="submit" loading={busy}>
-            <KeyRound className="size-4" /> Save and start {checked.size} monitor{checked.size === 1 ? "" : "s"}
+            <KeyRound className="size-4" /> Save and start {checked.size} API{checked.size === 1 ? "" : "s"}
           </Button>
         </div>
       </div>

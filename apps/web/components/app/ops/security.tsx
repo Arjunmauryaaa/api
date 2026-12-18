@@ -18,7 +18,13 @@ import { Card, ErrorState, FormError, SkeletonRows } from "@/components/app/ui";
 
 type Security = { two_factor_enabled: boolean; two_factor_enabled_at: string | null; recovery_codes_remaining: number };
 type SessionRow = { id: string; device: string; ip: string | null; created_at: string; expires_at: string; current: boolean };
-type DeletionPreview = { workspaces_deleted: { id: string; name: string }[]; workspaces_left: number; purge_days: number; two_factor_required: boolean };
+type DeletionPreview = {
+  workspaces_deleted: { id: string; name: string }[];
+  workspaces_left: number;
+  purge_days: number;
+  purge_on: string;
+  two_factor_required: boolean;
+};
 
 export function SecuritySettings() {
   const sec = useApi<Security>("/account/security");
@@ -438,7 +444,7 @@ function DeleteWorkspaceModal({ twoFactor, onClose }: { twoFactor: boolean; onCl
     setError(null);
     try {
       await api("/account/workspace/delete", { body: { confirm_name: name, password, code: code || null } });
-      window.location.href = "/app";
+      window.location.assign(new URL("/app", window.location.origin).href); // full reload: the session changes
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -497,7 +503,7 @@ function DeleteAccountModal({ onClose }: { onClose: () => void }) {
     setError(null);
     try {
       await api("/account/delete", { body: { confirm, password, code: code || null } });
-      window.location.href = "/?account=deleted";
+      window.location.assign(new URL("/?account=deleted", window.location.origin).href);
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -515,7 +521,7 @@ function DeleteAccountModal({ onClose }: { onClose: () => void }) {
             ) : (
               "You don't own any workspaces alone, so no workspace will be deleted."
             )}
-            {p.workspaces_left > 0 && ` You'll be removed from ${p.workspaces_left} other workspace${p.workspaces_left === 1 ? "" : "s"}.`} Data is erased on {fmtDate(new Date(Date.now() + p.purge_days * 86400000).toISOString())}.
+            {p.workspaces_left > 0 && ` You'll be removed from ${p.workspaces_left} other workspace${p.workspaces_left === 1 ? "" : "s"}.`} Data is erased for good on {fmtDate(p.purge_on)}.
           </div>
         )}
         <Field label="Type DELETE to confirm">{(f) => <Input {...f} autoFocus value={confirm} onChange={(e) => setConfirm(e.target.value)} />}</Field>

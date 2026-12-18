@@ -2,7 +2,7 @@
 /** Guided import: Bring → Choose → Connect → Checks → Review & create → Result. */
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, KeyRound, Mail, RotateCcw, SkipForward } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, KeyRound, Mail, RotateCcw, ShieldAlert, SkipForward } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { fmtInterval } from "@/lib/format";
@@ -18,6 +18,7 @@ import { ChecksStep } from "./checks";
 import { ChooseStep } from "./choose";
 import { ConnectStep } from "./connect";
 import { CollectionRunner } from "./runner";
+import { WriteConsent, isWriteMethod } from "@/components/app/monitoring/write-guard";
 import { CapacityMeter, Chip, STEPS, StepRail, credFilled, emptyCred, type FlowState } from "./shared";
 
 const initialState = (d: ImportData | null, preset?: { clientId?: string; projectId?: string }): FlowState => ({
@@ -75,8 +76,8 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
     if (i >= 1 && state.selected.length === 0) e.selected = "Tick at least one endpoint.";
     if (i >= 2) {
       if (!state.clientId) e.client_id = "Choose a client.";
-      if (state.projectMode === "existing" && !state.projectId) e.project = "Choose a project, or create a new one.";
-      if (state.projectMode === "new" && !state.newProjectName.trim()) e.project = "Give the new project a name.";
+      if (state.projectMode === "existing" && !state.projectId) e.project = "Choose where these go, or add a new one.";
+      if (state.projectMode === "new" && !state.newProjectName.trim()) e.project = "Give it a name.";
       if (state.baseUrl && !/^https?:\/\/\S+$/i.test(state.baseUrl.trim())) e.base_url = "Use a full address starting with http:// or https://";
       // values never block: unknown ones put those endpoints under "Needs details"
       for (const s of schemes) {
@@ -183,12 +184,16 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
     const endpoints = state.selected.map((key) => {
       const edit = state.edits[key];
       const items = state.samples[key]?.suggestions ?? [];
-      if (!edit || !items.length) return { key, enabled: true };
+      const w = state.writes?.[key];
+      // write requests are created paused unless explicitly turned on here (DELETE: plus its own confirmation)
+      const consent = w?.allow ? { allow_writes: true, confirm_delete: !!w.confirmDelete } : {};
+      if (!edit || !items.length) return { key, enabled: true, ...consent };
       const ch = checksFrom(items, new Set(edit.enabled), edit.latency);
       const extra = edit.advanced.filter((r) => r.path.trim() || r.source === "body").map((r) => toAssertion(r));
       return {
         key,
         enabled: true,
+        ...consent,
         expected_statuses: ch.expected_statuses,
         max_response_ms: ch.max_response_ms,
         expected_content_type: ch.expected_content_type,
@@ -212,10 +217,10 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
         },
       });
       setResult(r.data);
-      toast({ kind: "success", title: r.message ?? "Monitors created" });
+      toast({ kind: "success", title: r.message ?? "APIs added" });
     } catch (e) {
       setCreateError(e);
-      if (e instanceof ApiError && e.status !== 402) toast({ kind: "error", title: "Couldn't create the monitors", description: e.message });
+      if (e instanceof ApiError && e.status !== 402) toast({ kind: "error", title: "Couldn't add the APIs", description: e.message });
     } finally {
       setCreating(false);
     }
@@ -289,7 +294,7 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
                   }
                 />
               )}
-              {current.id === "review" && data && <Review data={data} state={state} />}
+              {current.id === "review" && data && <Review data={data} state={state} set={set} />}
             </motion.div>
           </AnimatePresence>
           {errors.selected && (
@@ -340,7 +345,7 @@ export function ImportFlow({ preset }: { preset?: { clientId?: string; projectId
   );
 }
 
-function Review({ data, state }: { data: ImportData; state: FlowState }) {
+function Review({ data, state, set }: { data: ImportData; state: FlowState; set: (p: Partial<FlowState>) => void }) {
   const sel = new Set(state.selected);
   const cands = data.candidates.filter((c) => sel.has(c.key));
   const askSchemes = new Set(data.auth_schemes.filter((s) => state.creds[s.id]?.mode === "ask").map((s) => s.id));
@@ -371,8 +376,8 @@ function Review({ data, state }: { data: ImportData; state: FlowState }) {
         <dd className="text-ink">
           {data.format_label} · {data.title}
         </dd>
-        <dt className="text-muted">Project</dt>
-        <dd className="text-ink">{state.projectMode === "new" ? `New: ${state.newProjectName}` : "Existing project"}</dd>
+        <dt className="text-muted">Goes into</dt>
+        <dd className="text-ink">{state.projectMode === "new" ? `New: ${state.newProjectName}` : "An existing one"}</dd>
         {state.baseUrl && (
           <>
             <dt className="text-muted">Address</dt>
@@ -394,20 +399,40 @@ function Review({ data, state }: { data: ImportData; state: FlowState }) {
           ))}
         </ul>
       )}
-      <ul className="max-h-72 divide-y divide-line/80 overflow-auto rounded-[10px] border border-line">
+      {cands.some((c) => isWriteMethod(c.method)) && (
+        <p className="flex items-start gap-2 rounded-[9px] border border-[#f0d9b5] bg-warn-soft/50 px-3.5 py-2.5 text-[12.5px] text-ink">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-[#a86513]" aria-hidden />
+          <span>
+            {cands.filter((c) => isWriteMethod(c.method)).length} of these change data (creates/updates/deletes). We won’t run them automatically unless you
+            turn them on below. They’re created paused either way.
+          </span>
+        </p>
+      )}
+      <ul className="max-h-96 divide-y divide-line/80 overflow-auto rounded-[10px] border border-line">
         {cands.map((c) => (
-          <li key={c.key} className="flex min-w-0 items-center gap-3 px-3 py-2 text-[13px]">
+          <li key={c.key} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-[13px]">
             <span className="w-12 shrink-0">
               <MethodTag method={c.method} />
             </span>
             <span className="min-w-0 flex-1 truncate text-ink">{c.name}</span>
             {c.auth_scheme_id && askSchemes.has(c.auth_scheme_id) ? (
               <Chip tone="info">
-                <KeyRound className="size-3" aria-hidden /> Needs credentials
+                <KeyRound className="size-3" aria-hidden /> Needs login details
               </Chip>
             ) : missingFor(c).length > 0 ? (
               <Chip tone="info">Needs {missingFor(c).map(humanizeVar).slice(0, 2).join(", ")}</Chip>
             ) : null}
+            {isWriteMethod(c.method) && (
+              <div className="basis-full pl-[60px]">
+                <WriteConsent
+                  compact
+                  method={c.method}
+                  allow={!!state.writes?.[c.key]?.allow}
+                  confirmDelete={!!state.writes?.[c.key]?.confirmDelete}
+                  onChange={(v) => set({ writes: { ...state.writes, [c.key]: { allow: v.allow, confirmDelete: v.confirmDelete } } })}
+                />
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -429,11 +454,12 @@ function ResultView({ result, askTo, askNote, onAgain }: { result: CommitResult;
       className="surface-elevated mx-auto flex max-w-3xl flex-col gap-6 rounded-[14px] border border-line p-5 sm:p-7"
     >
       <div className="flex flex-col items-center gap-2 text-center">
-        <SuccessBurst show={n > 0} size={64} label="Monitors created" />
-        <h2 className="text-[20px] font-semibold text-ink">{n ? `${n} monitor${n === 1 ? "" : "s"} created` : "Nothing new was created"}</h2>
+        <SuccessBurst show={n > 0} size={64} label="APIs added" />
+        <h2 className="text-[20px] font-semibold text-ink">{n ? `${n} API${n === 1 ? "" : "s"} added` : "Nothing new was added"}</h2>
         <p className="text-[13.5px] text-muted">
           In {result.project.client_name} / {result.project.name} · every {fmtInterval(result.interval_seconds)}.{" "}
-          {n - result.needs_credentials.length > 0 && "The first checks run within seconds."}
+          {result.created.filter((m) => !(m.changes_data && !m.allow_writes) && !result.needs_credentials.some((x) => x.monitor_id === m.monitor_id)).length > 0 &&
+            "The first checks run within seconds."}
         </p>
       </div>
       {result.notes.map((note) => (
@@ -454,8 +480,9 @@ function ResultView({ result, askTo, askNote, onAgain }: { result: CommitResult;
                   <Link href={`/app/monitors/${m.monitor_id}`} className="min-w-0 flex-1 truncate font-medium text-ink hover:text-accent">
                     {m.name}
                   </Link>
-                  {w && <Chip tone="info">{w.setup_state === "needs_input" ? "Needs details" : "Needs credentials"}</Chip>}
-                  {!w && m.signs_in_with && <Chip tone="ok">Signs in first</Chip>}
+                  {w && <Chip tone="info">{w.setup_state === "needs_input" ? "Needs details" : "Needs login details"}</Chip>}
+                  {!w && m.changes_data && !m.allow_writes && <Chip tone="warn">Paused: changes data</Chip>}
+                  {!w && m.signs_in_with && <Chip tone="ok" title="Before each check we log in with another API, so the login never runs out">Logs in first</Chip>}
                   <ArrowUpRight className="size-3.5 text-muted" aria-hidden />
                 </li>
               );
@@ -517,7 +544,7 @@ function ResultView({ result, askTo, askNote, onAgain }: { result: CommitResult;
         open={confirm}
         onClose={() => setConfirm(false)}
         title="Ask a teammate to finish setup?"
-        description={`We’ll email a secure link for ${result.needs_credentials.length} monitor(s). The email never contains passwords or keys.`}
+        description={`We’ll email a secure link for ${result.needs_credentials.length} API${result.needs_credentials.length === 1 ? "" : "s"}. The email never contains passwords or keys.`}
         confirmLabel="Send request"
         onConfirm={async () => {
           const r = await api<{ sent_to: string[] }>("/monitors/credential-requests", {

@@ -74,6 +74,15 @@ Copy `.env.example` to `.env` (the dev launcher already created one with random 
 | `PROBE_ALLOWED_PORTS` | Ports monitors may target |
 | `WORKER_CONCURRENCY`, `RETRY_DELAY_SECONDS` | Monitoring engine tuning |
 
-Production start-up refuses unsafe settings (weak secret, missing encryption key, sandbox payments, dev allowlist, insecure cookies).
+Production start-up refuses unsafe settings (weak or default secrets, invalid encryption key, no email provider,
+sandbox payments without `ALLOW_SANDBOX_BILLING=1`, dev allowlist, insecure cookies, non-https origins) and prints
+every problem in one message.
+
+## Deploying
+
+**[docs/deploy.md](docs/deploy.md)** is the step-by-step production guide: one VPS with `docker-compose.prod.yml` + Caddy
+(automatic HTTPS, recommended), or Vercel + Railway/Render, or managed Postgres; DNS, SPF/DKIM/DMARC, every environment
+variable, backups (`scripts/backup_db.sh`, `scripts/restore_db.sh`), upgrades and a go-live checklist.
+Start from `.env.production.example`.
 
 See `docs/` for architecture, security model and the development roadmap.

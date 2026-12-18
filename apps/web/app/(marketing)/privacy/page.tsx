@@ -39,7 +39,7 @@ export default function PrivacyPage() {
       lead="What personal data we collect when you use the website, the free tools and the monitoring service, why, and the choices you have."
       updated="2026-12-17"
       updatedLabel="17 December 2026"
-      notice="Template: to be reviewed by legal counsel before launch. This document describes our intended practices in plain language and is not yet a final legal text."
+      reviewNote="Template: to be reviewed by legal counsel before launch. This document describes our intended practices in plain language and is not yet a final legal text."
       summary={SUMMARY}
       toc={TOC}
     >
@@ -118,7 +118,8 @@ export default function PrivacyPage() {
             <p>
               We use a limited number of providers to run the service, such as hosting and database infrastructure, email
               delivery and payment processing. They process data on our behalf, under contracts that restrict its use to
-              providing their service to us. A current list of providers is available on request.
+              providing their service to us. The current list is on our <Link href="/subprocessors">subprocessors</Link>{" "}
+              page, and our <Link href="/dpa">data processing agreement</Link> covers data you put into the service.
             </p>
 
             <h2 id="retention">Retention</h2>
@@ -126,8 +127,9 @@ export default function PrivacyPage() {
               <li>Check history is retained for the period included in your plan, then deleted or aggregated.</li>
               <li>Account and workspace data is kept while your account is active.</li>
               <li>
-                When you delete your account or workspace, we delete the associated data within a reasonable period,
-                except where we must keep records (for example invoices) by law.
+                When you delete your account or workspace (Settings → Security &amp; data), it is hidden and its checks stop
+                immediately, and it is permanently erased after 7 days, except where we must keep records (for example
+                invoices) by law.
               </li>
               <li>Contact form messages are kept as long as needed to handle your request.</li>
             </ul>
@@ -137,7 +139,8 @@ export default function PrivacyPage() {
               Depending on where you live, data protection laws such as the EU and UK General Data Protection Regulation
               (GDPR) and India&apos;s Digital Personal Data Protection Act, 2023 may give you rights to access, correct,
               delete or export your personal data, to object to or restrict certain processing, to withdraw consent, and
-              to complain to a data protection authority. To exercise these rights, email{" "}
+              to complain to a data protection authority. Workspace owners can download a copy of their workspace data
+              and delete their account themselves under Settings → Security &amp; data. For anything else, email{" "}
               <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a>. We may need to verify your identity
               before acting on a request.
             </p>

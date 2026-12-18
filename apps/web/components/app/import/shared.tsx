@@ -25,6 +25,8 @@ export type FlowState = {
   channels: string[];
   samples: Record<string, SampleResult>;
   edits: Record<string, RowEdit>;
+  /** Write requests the user explicitly chose to run on a schedule (off by default; DELETE needs confirmDelete too). */
+  writes?: Record<string, { allow: boolean; confirmDelete: boolean }>;
 };
 
 export const emptyCred = (): CredChoice => ({ mode: "have", token: "", username: "", password: "", api_key: "" });
@@ -73,7 +75,7 @@ export function Chip({ children, tone = "warn", title }: { children: React.React
 }
 
 export function authSentence(s: Pick<AuthScheme, "type" | "header_name" | "count">) {
-  const n = s.count === 1 ? "This endpoint needs" : `These ${s.count} endpoints need`;
+  const n = s.count === 1 ? "This API needs" : `These ${s.count} APIs need`;
   if (s.type === "bearer") return `${n} an access token (sometimes called a bearer token).`;
   if (s.type === "basic") return `${n} a username and password.`;
   return `${n} an API key sent in the ${s.header_name ?? "X-API-Key"} header.`;
@@ -99,7 +101,7 @@ export function CapacityMeter({ selected, remaining, limit, planName }: { select
       <div
         className="mt-1.5 h-2 overflow-hidden rounded-full bg-line/70"
         role="meter"
-        aria-label="Selected endpoints compared with your plan's remaining monitors"
+        aria-label="Selected APIs compared with how many more your plan allows"
         aria-valuemin={0}
         aria-valuemax={Math.max(remaining, 1)}
         aria-valuenow={Math.min(selected, Math.max(remaining, 1))}
@@ -122,10 +124,10 @@ export function CapacityMeter({ selected, remaining, limit, planName }: { select
 
 export const STEPS = [
   { id: "bring", title: "Bring your APIs", description: "Upload a file, paste text or use a link. We work out the format for you." },
-  { id: "choose", title: "Choose endpoints", description: "Tick the endpoints you want Pulseboard to keep an eye on." },
-  { id: "connect", title: "Connect", description: "Where these belong, which address to call, and how they sign in." },
-  { id: "checks", title: "Test & checks", description: "Run the collection once to see it working, then choose what “healthy” means." },
-  { id: "review", title: "Review & create", description: "One last look before monitoring starts." },
+  { id: "choose", title: "Choose APIs", description: "Tick the APIs you want us to watch. Each one is a single address we call, like “list orders”." },
+  { id: "connect", title: "Connect", description: "Which client they belong to, which website address to call, and how they log in." },
+  { id: "checks", title: "Try & choose checks", description: "We call each API once so you see it working, then you pick what “working” means." },
+  { id: "review", title: "Review & start", description: "One last look before we start watching them." },
 ] as const;
 
 export function StepRail({ step, reachable, onJump, disabled }: { step: number; reachable: number; onJump: (i: number) => void; disabled?: boolean }) {
